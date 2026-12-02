@@ -40,3 +40,6 @@ npm-debug.log*
 
 # Word lock files
 ~$*.docx
+
+# Salesforce CLI local state (RYDO is not a Salesforce project)
+.sf/
