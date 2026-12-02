@@ -293,6 +293,31 @@ export function PinDigits({ pin }: { pin: string }) {
   );
 }
 
+/**
+ * Ride PIN in one compact row: a lock, "Ride PIN" with a short hint, and the four digits in small tiles on the right.
+ * Takes the space of one line instead of a big block (My rides cards, pickup details).
+ */
+export function PinRow({ pin, hint = 'Say it only in the car' }: { pin: string; hint?: string }) {
+  return (
+    <View accessibilityLabel={`Ride PIN ${pin.split('').join(' ')}. ${hint}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.surface }}>
+      <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: colors.inkBg, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="lock" size={16} color={colors.lime} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ fontSize: 15, fontWeight: '800', color: colors.ink }}>Ride PIN</Text>
+        <Text numberOfLines={2} style={{ fontSize: 12, color: colors.muted }}>{hint}</Text>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 4 }}>
+        {pin.split('').map((d, i) => (
+          <View key={i} style={{ width: 30, height: 36, borderRadius: 9, backgroundColor: colors.inkBg, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontSize: 19, fontWeight: '800', color: colors.lime, fontVariant: ['tabular-nums'] }}>{d}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /** Number plate in a bordered box, split over two lines like the prototype. */
 export function Plate({ plate }: { plate: string }) {
   const parts = plate.trim().split(/\s+/);

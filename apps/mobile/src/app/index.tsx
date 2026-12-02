@@ -8,21 +8,21 @@ import { api, apiWithMeta } from '@/lib/api';
 import { fmtClock, fmtTime, dayOf, firstName, greeting, shortName, toPath } from '@/lib/format';
 import { useData } from '@/lib/hooks';
 import { useCurrentLocation } from '@/lib/location';
+import { LocationPrompt } from '@/components/location-prompt';
 import { commuteEnds, getOffices, getPlaces, updateDraft } from '@/lib/places';
 import { useSession } from '@/lib/session';
-import type { Booking, Office, OpenSurvey, RideReq } from '@/lib/types';
+import type { Booking, Office, OpenSurvey } from '@/lib/types';
 import { Icon } from '@/components/icons';
 import { RouteMap, type MapMarker } from '@/components/route-map';
 import { TabBar } from '@/components/tab-bar';
-import { Avatar, Badge, Button, Card, Logo, RoundButton, s } from '@/components/ui';
+import { Avatar, Badge, Button, Card, Label, Logo, RoundButton, s } from '@/components/ui';
 import { AccountButton } from '@/components/account-button';
 import { DragSheet } from '@/components/drag-sheet';
+import { LocateButton } from '@/components/locate-button';
 import { LicenceBanner } from '@/components/licence-banner';
-import { ModeSwitch } from '@/components/mode-switch';
 
 interface HomeData {
   bookings: Booking[];
-  requests: RideReq[];
   offices: Office[];
   places: SavedPlace[];
   week: CommuteDayView[];
@@ -35,12 +35,13 @@ interface HomeData {
 export default function Home() {
   const { me, membership, active, orgs, isAdmin, isPlatformAdmin, reload: reloadSession, signOut } = useSession();
   const [refreshing, setRefreshing] = useState(false);
+  /** "My location" taps: the map zooms in on where you are. */
+  const [focus, setFocus] = useState<{ at: { lat: number; lng: number }; key: number } | null>(null);
   const here = useCurrentLocation(!!me && active);
   const { data, reload } = useData<HomeData>(
     async () => {
-      const [bookings, requests, offices, places, week, notes, chatUnread, surveys] = await Promise.all([
+      const [bookings, offices, places, week, notes, chatUnread, surveys] = await Promise.all([
         api<Booking[]>('GET', '/me/bookings'),
-        api<RideReq[]>('GET', '/me/requests'),
         getOffices().catch(() => [] as Office[]),
         getPlaces().catch(() => [] as SavedPlace[]),
         api<CommuteDayView[]>('GET', '/me/commute?days=7').catch(() => [] as CommuteDayView[]),
@@ -48,7 +49,7 @@ export default function Home() {
         api<HomeData['chatUnread']>('GET', '/me/chat/unread').catch(() => ({ total: 0, threads: [] })),
         api<OpenSurvey[]>('GET', '/me/surveys').catch(() => [] as OpenSurvey[]),
       ]);
-      return { bookings, requests, offices, places, week, unread: notes.meta.unread ?? 0, chatUnread, surveys };
+      return { bookings, offices, places, week, unread: notes.meta.unread ?? 0, chatUnread, surveys };
     },
     [active],
     30_000,
@@ -64,9 +65,7 @@ export default function Home() {
   const { home, office } = commuteEnds(data?.places, data?.offices);
   const current: Place | null = here.coords ? { label: 'Current location', ...here.coords } : null;
   const next = data?.bookings.find((b) => ['CONFIRMED', 'BOARDED'].includes(b.status) && !['COMPLETED', 'CANCELLED'].includes(b.ride.status));
-  const waiting = data?.requests.find((r) => r.status === 'PENDING');
   const usual = data?.week.find((d) => d.status === 'OFFICE');
-  const nextUnread = next ? (data?.chatUnread.threads.find((x) => x.rideId === next.ride.id)?.count ?? 0) : 0;
   const survey = data?.surveys.find((x) => !x.answered);
 
   const go = (pickup: Place | null, drop: Place | null) => {
@@ -74,9 +73,12 @@ export default function Home() {
     router.push('/plan');
   };
 
+  // The map shows where you are and your saved places, and a ride's route while it is under way.
+  // Upcoming rides live in the My rides tab.
+  const showRide = !!next && (next.status === 'BOARDED' || next.ride.status === 'IN_PROGRESS');
   const markers: MapMarker[] = [];
-  if (next?.pickup) markers.push({ id: 'p', at: next.pickup, kind: 'start' });
-  if (next?.drop) markers.push({ id: 'd', at: next.drop, kind: 'end', label: shortName(next.dropLabel) });
+  if (showRide && next?.pickup) markers.push({ id: 'p', at: next.pickup, kind: 'start' });
+  if (showRide && next?.drop) markers.push({ id: 'd', at: next.drop, kind: 'end', label: shortName(next.dropLabel) });
   if (here.coords) markers.push({ id: 'me', at: here.coords, kind: 'me' });
   // Saved home and office addresses as bookmarks with their names (default ones in lime).
   const saved = (data?.places ?? []).filter((p) => p.label === 'HOME' || p.label === 'OFFICE');
@@ -90,11 +92,10 @@ export default function Home() {
     <View style={{ flex: 1, backgroundColor: colors.white }}>
       <View style={{ flex: 1 }}>
       {/* Full height, so pushing the panel down shows the whole map */}
-      <RouteMap style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} routes={next ? [{ id: 'r', path: toPath(next.route), active: true }] : []} markers={markers} inset={{ top: 110, bottom: 320 }} />
+      <RouteMap style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} routes={showRide && next ? [{ id: 'r', path: toPath(next.route), active: true }] : []} markers={markers} inset={{ top: 110, bottom: 320 }} focus={focus} />
       <SafeAreaView edges={['top']} style={{ paddingHorizontal: 16, gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <AccountButton size={48} />
-          <ModeSwitch mode="ride" />
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <RoundButton icon="chat" label={data?.chatUnread.total ? `${data.chatUnread.total} unread messages` : 'Messages'} dot={!!data?.chatUnread.total} onPress={() => router.push('/messages')} />
             <RoundButton icon="bell" label={data?.unread ? `${data.unread} unread notifications` : 'Notifications'} dot={!!data?.unread} onPress={() => router.push('/notifications')} />
@@ -104,10 +105,11 @@ export default function Home() {
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.lime }} />
           <Text style={{ color: colors.onPanel, fontSize: 13, fontWeight: '700' }}>{membership?.organization.name} · verified colleagues only</Text>
         </View>
+        <LocationPrompt problem={here.problem} onRetry={here.retry} compact />
       </SafeAreaView>
 
       {/* Pull the panel up to see everything, or tap its handle */}
-      <DragSheet>
+      <DragSheet floating={<LocateButton located={!!here.coords} onPress={() => (here.coords ? setFocus({ at: here.coords, key: Date.now() }) : here.retry())} />}>
         <ScrollView
           contentContainerStyle={{ gap: 14, paddingBottom: 18 }}
           showsVerticalScrollIndicator={false}
@@ -146,31 +148,6 @@ export default function Home() {
             />
           </View>
 
-          {next ? (
-            <Card onPress={() => router.push({ pathname: '/trip/[bookingId]', params: { bookingId: next.id } })} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-              <Avatar name={next.ride.driverName} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: colors.successText, letterSpacing: 0.6 }}>
-                  {next.status === 'BOARDED' ? 'ON BOARD' : next.ride.status === 'IN_PROGRESS' ? 'DRIVER ON THE WAY' : 'CONFIRMED'} · {dayOf(next.ride.departAt).toUpperCase()}
-                </Text>
-                <Text style={s.strong}>{fmtTime(next.ride.departAt)} with {shortName(next.ride.driverName)}</Text>
-                <Text numberOfLines={1} style={s.small}>{next.ride.vehicle.color} {next.ride.vehicle.make} {next.ride.vehicle.model} · pickup {next.pickupLabel}</Text>
-              </View>
-              {nextUnread > 0 ? <Badge tone="lime">{`${nextUnread} new`}</Badge> : null}
-              <Icon name="next" size={22} color={colors.muted} />
-            </Card>
-          ) : null}
-
-          {waiting ? (
-            <Card onPress={() => router.push({ pathname: '/requested', params: { requestId: waiting.id, rideId: waiting.ride.id } })} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-              <Avatar name={waiting.ride.driverName} tone="pink" />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: colors.warningText, letterSpacing: 0.6 }}>WAITING FOR DRIVER · {dayOf(waiting.ride.departAt).toUpperCase()}</Text>
-                <Text style={s.strong}>{fmtTime(waiting.ride.departAt)} with {shortName(waiting.ride.driverName)}</Text>
-                <Text numberOfLines={1} style={s.small}>Pickup {waiting.pickupLabel}</Text>
-              </View>
-            </Card>
-          ) : null}
 
           {survey ? (
             <Card onPress={() => router.push({ pathname: '/survey/[id]', params: { id: survey.id } })} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: colors.lime, borderWidth: 2 }}>
@@ -184,15 +161,6 @@ export default function Home() {
             </Card>
           ) : null}
 
-          <Card onPress={() => router.replace('/commute')} style={{ backgroundColor: colors.surface, borderWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-            <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="calendar" size={22} color={colors.onLime} />
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={s.strong}>Plan your whole week</Text>
-              <Text style={s.small}>Mark WFH days once. RYDO books your best match on office days.</Text>
-            </View>
-          </Card>
         </ScrollView>
       </DragSheet>
       </View>

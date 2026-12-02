@@ -1,5 +1,5 @@
 import { forwardRef, Inject, Injectable, Logger } from '@nestjs/common';
-import type { CommuteDayView, CommuteUpdate, LatLng, LegState, Place } from '@rydo/shared';
+import { COMMUTE_DAYS_AHEAD, type CommuteDayView, type CommuteUpdate, type LatLng, type LegState, type Place } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppError } from '../common/app-error';
 import { MatchingService } from '../rides/matching.service';
@@ -66,15 +66,22 @@ export class CommuteService {
 
   // ── the week ──
 
-  private async days(organizationId: string, count: number) {
+  /**
+   * `count` dates in the company's time zone, from today or from `from`. Never before today and never more than
+   * COMMUTE_DAYS_AHEAD days ahead (so the calendar cannot plan the past or too far out).
+   */
+  private async days(organizationId: string, count: number, from?: string) {
     return (await this.prisma.$queryRaw<{ d: string }[]>`
-      SELECT to_char(d::date, 'YYYY-MM-DD') AS d FROM organizations o,
-        generate_series((now() AT TIME ZONE o.timezone)::date, (now() AT TIME ZONE o.timezone)::date + ${count - 1}::int, interval '1 day') d
-      WHERE o.id = ${organizationId}::uuid ORDER BY d`).map((r) => r.d);
+      WITH t AS (SELECT (now() AT TIME ZONE o.timezone)::date AS today FROM organizations o WHERE o.id = ${organizationId}::uuid),
+      s AS (SELECT today, GREATEST(today, COALESCE(${from ?? null}::date, today)) AS start FROM t)
+      SELECT to_char(d::date, 'YYYY-MM-DD') AS d FROM s,
+        generate_series(s.start, LEAST(s.start + ${count - 1}::int, s.today + ${COMMUTE_DAYS_AHEAD - 1}::int), interval '1 day') d
+      ORDER BY d`).map((r) => r.d);
   }
 
-  async week(org: Org, count = 14): Promise<CommuteDayView[]> {
-    const dates = await this.days(org.organizationId, count);
+  async week(org: Org, count = 14, from?: string): Promise<CommuteDayView[]> {
+    const dates = await this.days(org.organizationId, count, from);
+    if (!dates.length) return [];
     const [rows, legs, waits] = await Promise.all([
       this.prisma.commuteDay.findMany({ where: { membershipId: org.membershipId, date: { gte: new Date(`${dates[0]}T00:00:00Z`), lte: new Date(`${dates[dates.length - 1]}T00:00:00Z`) } } }),
       this.prisma.$queryRaw<{ day: string; direction: Leg; state: 'BOOKED' | 'REQUESTED'; rideId: string; driverName: string; departAt: Date }[]>`

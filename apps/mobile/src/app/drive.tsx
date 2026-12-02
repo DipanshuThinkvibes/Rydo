@@ -7,6 +7,8 @@ import { colors } from '@/lib/theme';
 import { api, errText } from '@/lib/api';
 import { dayOf, fmtTime, fmtWhen, shortName, toPath } from '@/lib/format';
 import { useData, useNow } from '@/lib/hooks';
+import { useCurrentLocation } from '@/lib/location';
+import { LocationPrompt } from '@/components/location-prompt';
 import { useSession } from '@/lib/session';
 import type { DriverProfile, DrivingRide, ManagedRide, MyProfile, RidePlan } from '@/lib/types';
 import { Icon } from '@/components/icons';
@@ -16,8 +18,6 @@ import { RouteMap, type MapMarker } from '@/components/route-map';
 import { TabBar } from '@/components/tab-bar';
 import { Avatar, Badge, Button, Card, Label, Loading, Notice, s, Switch } from '@/components/ui';
 
-const DAY = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
-const daysText = (d: number[]) => (d.join() === '1,2,3,4,5' ? 'Mon–Fri' : d.map((x) => DAY[x - 1]).join(' '));
 
 interface DriveData {
   profile: DriverProfile | null;
@@ -32,6 +32,9 @@ interface DriveData {
 export default function Drive() {
   const { active } = useSession();
   const [refreshing, setRefreshing] = useState(false);
+  /** The ride whose route the driver asked to see (a trip under way is always shown). */
+  const [mapRide, setMapRide] = useState<string | null>(null);
+  const here = useCurrentLocation(active);
   const { data, reload, error } = useData<DriveData>(
     async () => {
       const profile = await api<DriverProfile | null>('GET', '/driver/profile');
@@ -57,9 +60,12 @@ export default function Drive() {
   if (!data && !error) return <Loading dark />;
 
   const next = data?.next;
+  // The map shows where you are; a ride's route and riders appear only while the trip is under way, or after "Show on map".
+  const showRide = !!next && (next.status === 'IN_PROGRESS' || mapRide === next.id);
   const markers: MapMarker[] = [];
-  next?.riders.forEach((r) => r.pickup && markers.push({ id: r.bookingId, at: r.pickup, kind: 'person', label: r.name }));
-  const path = toPath(next?.route);
+  if (here.coords) markers.push({ id: 'me', at: here.coords, kind: 'me' });
+  if (showRide) next?.riders.forEach((r) => r.pickup && markers.push({ id: r.bookingId, at: r.pickup, kind: 'person', label: r.name }));
+  const path = showRide ? toPath(next?.route) : [];
   if (path.length) {
     markers.push({ id: 's', at: path[0], kind: 'start' });
     markers.push({ id: 'e', at: path[path.length - 1], kind: 'end' });
@@ -67,12 +73,15 @@ export default function Drive() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.panel }}>
-      <RouteMap style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 330 }} routes={next ? [{ id: 'r', path, active: true }] : []} markers={markers} inset={{ top: 70, bottom: 40 }} />
+      <RouteMap style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 330 }} routes={showRide && path.length ? [{ id: 'r', path, active: true }] : []} markers={markers} inset={{ top: 70, bottom: 40 }} />
       <SafeAreaView edges={['top']} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 4 }}>
         <AccountButton dark />
         <ModeSwitch mode="drive" dark />
         <View style={{ width: 44 }} />
       </SafeAreaView>
+      <View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
+        <LocationPrompt problem={here.problem} onRetry={here.retry} compact />
+      </View>
 
       <ScrollView
         style={{ flex: 1, marginTop: 160 }}
@@ -81,7 +90,7 @@ export default function Drive() {
       >
         {error ? <Notice tone="error">{errText(error, 'Could not load your driving.')}</Notice> : null}
         {data && data.profile?.status !== 'VERIFIED' ? <BecomeDriver profile={data.profile} onStart={reload} /> : null}
-        {data && data.profile?.status === 'VERIFIED' ? <Driving data={data} reload={reload} /> : null}
+        {data && data.profile?.status === 'VERIFIED' ? <Driving data={data} reload={reload} shownOnMap={showRide} onToggleMap={() => next && setMapRide(showRide ? null : next.id)} /> : null}
       </ScrollView>
 
       {data?.asking?.requests[0] ? <RequestPopup ride={data.asking} onDone={reload} /> : null}
@@ -90,13 +99,18 @@ export default function Drive() {
   );
 }
 
-function Driving({ data, reload }: { data: DriveData; reload: () => void }) {
+function Driving({ data, reload, shownOnMap, onToggleMap }: { data: DriveData; reload: () => void; shownOnMap: boolean; onToggleMap: () => void }) {
   const now = useNow(15_000);
   const [busy, setBusy] = useState(false);
   const { next, plans, me, profile } = data;
   const activePlans = plans.filter((p) => p.active);
   const license = profile?.documents.find((d) => d.kind === 'DRIVING_LICENSE' && d.status === 'APPROVED');
-  const others = data.rides.filter((r) => r.id !== next?.id && r.status !== 'CANCELLED').slice(0, 6);
+  const [showAll, setShowAll] = useState(false);
+  // Only rides still to come: not finished or cancelled, and leaving in the future (the next ride sits in its own card).
+  const upcoming = data.rides.filter((r) => (r.status === 'SCHEDULED' || r.status === 'FULL') && new Date(r.departAt).getTime() > now);
+  const others = upcoming.filter((r) => r.id !== next?.id);
+  const shownOthers = showAll ? others : others.slice(0, 3);
+  const openRide = (id: string) => router.push({ pathname: '/ride/[rideId]', params: { rideId: id } });
 
   const canStart = next ? now >= new Date(next.departAt).getTime() - 30 * 60_000 : false;
   const start = async () => {
@@ -130,19 +144,6 @@ function Driving({ data, reload }: { data: DriveData; reload: () => void }) {
     ]);
   };
 
-  const stopPlan = (p: RidePlan) =>
-    Alert.alert('Stop this plan?', 'Its future rides are cancelled and booked riders are told.', [
-      { text: 'Keep', style: 'cancel' },
-      {
-        text: 'Stop plan',
-        style: 'destructive',
-        onPress: () =>
-          api<{ cancelledRides: number }>('DELETE', `/ride-plans/${p.id}`).then(
-            (r) => (Alert.alert('Plan stopped', `${r.cancelledRides} future rides cancelled.`), reload()),
-            (e) => Alert.alert('Could not stop', errText(e)),
-          ),
-      },
-    ]);
 
   return (
     <>
@@ -155,7 +156,7 @@ function Driving({ data, reload }: { data: DriveData; reload: () => void }) {
       </Card>
 
       {next ? (
-        <Card dark style={{ gap: 12, backgroundColor: colors.panel2 }} onPress={() => router.push({ pathname: '/driving/[rideId]', params: { rideId: next.id } })}>
+        <Card dark style={{ gap: 12, backgroundColor: colors.panel2 }} onPress={() => openRide(next.id)}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Text style={{ color: colors.panelAccent, fontSize: 12, fontWeight: '800', letterSpacing: 0.6 }}>{dayOf(next.departAt).toUpperCase()} · {fmtTime(next.departAt)}</Text>
             <Text style={{ color: colors.panelMuted, fontSize: 12, fontWeight: '800' }}>{next.seatsBooked} OF {next.seatsTotal} SEATS BOOKED</Text>
@@ -173,6 +174,15 @@ function Driving({ data, reload }: { data: DriveData; reload: () => void }) {
             onPress={start}
           />
         </Card>
+      ) : null}
+      {next ? (
+        next.status === 'IN_PROGRESS' ? (
+          <Text style={{ color: colors.panelMuted, fontSize: 13, paddingHorizontal: 4 }}>Your trip is under way, so its route is on the map.</Text>
+        ) : (
+          <Pressable accessibilityRole="button" onPress={onToggleMap} hitSlop={6} style={{ alignSelf: 'flex-start', paddingHorizontal: 4 }}>
+            <Text style={{ color: colors.panelAccent, fontWeight: '800', textDecorationLine: 'underline' }}>{shownOnMap ? 'Hide from map' : 'Show this ride on the map'}</Text>
+          </Pressable>
+        )
       ) : (
         <Card dark style={{ backgroundColor: colors.panel2 }}>
           <Text style={{ color: colors.onPanel, fontSize: 18, fontWeight: '800' }}>No rides coming up</Text>
@@ -186,7 +196,7 @@ function Driving({ data, reload }: { data: DriveData; reload: () => void }) {
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Big value={String(me.ridesCompleted.asDriver)} label="rides shared" />
             <Big value={me.rating.average ? `★ ${me.rating.average.toFixed(1)}` : '—'} label={`${me.rating.count} ratings`} />
-            <Big value={String(data.rides.filter((r) => r.status !== 'CANCELLED').length)} label="coming up" />
+            <Big value={String(upcoming.length + (next?.status === 'IN_PROGRESS' ? 1 : 0))} label="coming up" />
           </View>
         </Card>
       ) : null}
@@ -214,9 +224,9 @@ function Driving({ data, reload }: { data: DriveData; reload: () => void }) {
 
       {others.length > 0 && (
         <View style={{ gap: 8 }}>
-          <Label light>Your next rides</Label>
-          {others.map((r) => (
-            <Pressable key={r.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/driving/[rideId]', params: { rideId: r.id } })} style={{ backgroundColor: colors.panel2, borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Label light>Upcoming rides</Label>
+          {shownOthers.map((r) => (
+            <Pressable key={r.id} accessibilityRole="button" onPress={() => openRide(r.id)} style={{ backgroundColor: colors.panel2, borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: colors.onPanel, fontWeight: '800', fontSize: 15 }}>{fmtWhen(r.departAt)}</Text>
                 <Text numberOfLines={1} style={{ color: colors.panelMuted, fontSize: 13 }}>{r.originLabel.split(',')[0]} → {r.destinationLabel.split(',')[0]}</Text>
@@ -225,34 +235,24 @@ function Driving({ data, reload }: { data: DriveData; reload: () => void }) {
               <Text style={{ color: colors.panelMuted, fontWeight: '800' }}>{r.seatsBooked}/{r.seatsTotal}</Text>
             </Pressable>
           ))}
+          {others.length > 3 ? (
+            <Pressable accessibilityRole="button" onPress={() => setShowAll((x) => !x)} style={{ alignSelf: 'center', padding: 8 }}>
+              <Text style={{ color: colors.panelAccent, fontWeight: '800' }}>{showAll ? 'Show fewer' : `See all ${others.length} upcoming rides`}</Text>
+            </Pressable>
+          ) : null}
         </View>
       )}
 
-      {plans.length > 0 && (
-        <View style={{ gap: 8 }}>
-          <Label light>Your ride plans</Label>
-          {plans.map((p) => (
-            <View key={p.id} style={{ backgroundColor: colors.panel2, borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: colors.onPanel, fontWeight: '800', fontSize: 15 }}>
-                  {p.departTime}
-                  {p.returnTime ? ` · back ${p.returnTime}` : ''} · {p.oneOffDate ?? daysText(p.daysOfWeek)}
-                </Text>
-                <Text numberOfLines={1} style={{ color: colors.panelMuted, fontSize: 13 }}>
-                  {p.originLabel.split(',')[0]} → {p.destinationLabel.split(',')[0]} · {p.seats} seats{p.womenOnly ? ' · women only' : ''}
-                </Text>
-              </View>
-              {p.active ? (
-                <Pressable accessibilityRole="button" onPress={() => stopPlan(p)} style={{ paddingHorizontal: 12, height: 36, borderRadius: 12, borderWidth: 1.5, borderColor: colors.panelMuted, justifyContent: 'center' }}>
-                  <Text style={{ color: colors.onPanel, fontWeight: '800', fontSize: 13 }}>Stop</Text>
-                </Pressable>
-              ) : (
-                <Badge tone="neutral">stopped</Badge>
-              )}
-            </View>
-          ))}
+      <Card onPress={() => router.push({ pathname: '/history', params: { tab: 'driver' } })} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="clock" size={22} />
         </View>
-      )}
+        <View style={{ flex: 1 }}>
+          <Text style={s.strong}>Ride history</Text>
+          <Text style={s.small}>Past rides and the rides you posted{plans.length ? ` (${plans.filter((p) => p.active).length} live)` : ''}</Text>
+        </View>
+        <Icon name="next" size={22} color={colors.muted} />
+      </Card>
     </>
   );
 }
@@ -308,6 +308,9 @@ function RequestPopup({ ride, onDone }: { ride: ManagedRide; onDone: () => void 
           <Text style={s.strong}>{r.seats}</Text>
         </View>
       </View>
+      <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/request/[requestId]', params: { requestId: r.requestId } })} style={{ alignSelf: 'flex-start' }} hitSlop={6}>
+        <Text style={{ fontWeight: '800', color: colors.ink, textDecorationLine: 'underline' }}>See rider details and route</Text>
+      </Pressable>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Button label="Decline" variant="ghost" style={{ flex: 1 }} loading={busy === 'decline'} disabled={!!busy} onPress={() => answer('decline')} />
         <Button label="Accept" style={{ flex: 1 }} loading={busy === 'accept'} disabled={!!busy} onPress={() => answer('accept')} />

@@ -27,17 +27,17 @@ export default function AccountScreen() {
 
 function ProfileTab() {
   const { me, active, reload } = useSession();
-  const { profile, emailState, setEmailState, reloadProfile, removePhoto, photoUrl } = useAccount();
+  const { profile, reloadProfile, removePhoto, photoUrl } = useAccount();
   const [name, setName] = useState<string | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
   const [gender, setGender] = useState<string | null>(null);
   const [pMsg, setPMsg] = useState<Msg>();
   const [pFields, setPFields] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const [codeSent, setCodeSent] = useState(false);
-  const [code, setCode] = useState('');
-  const [eMsg, setEMsg] = useState<Msg>();
-  const [eBusy, setEBusy] = useState(false);
+  // Additional phone: the one detail people can add, change or remove themselves.
+  const [extra, setExtra] = useState<string | null>(null);
+  const [extraMsg, setExtraMsg] = useState<Msg>();
+  const [extraBusy, setExtraBusy] = useState(false);
 
   // The form starts from the saved profile and only keeps what the person has changed.
   const nameVal = name ?? profile?.name ?? me?.user.name ?? '';
@@ -69,51 +69,35 @@ function ProfileTab() {
       setSaving(false);
     }
   };
-  const sendCode = async () => {
-    setEBusy(true);
-    setEMsg(undefined);
+  const saveExtra = async (value: string | null) => {
+    setExtraBusy(true);
+    setExtraMsg(undefined);
     try {
-      await api('POST', '/me/email/verify/send');
-      setCodeSent(true);
-      setCode('');
-      setEMsg({ tone: 'ok', text: `We emailed a 6-digit code to ${emailState?.email}. It expires in a few minutes.` });
+      await api('PATCH', '/me', { additionalPhone: value });
+      await reloadProfile();
+      setExtra(null);
+      setExtraMsg({ tone: 'ok', text: value ? 'Additional phone number saved.' : 'Additional phone number removed.' });
     } catch (err) {
-      setEMsg({ tone: 'error', text: errText(err, 'The code could not be sent. Try again.') });
+      setExtraMsg({ tone: 'error', text: errText(err) });
     } finally {
-      setEBusy(false);
+      setExtraBusy(false);
     }
   };
-  const verifyEmail = async () => {
-    setEBusy(true);
-    setEMsg(undefined);
-    try {
-      setEmailState(await api<EmailState>('POST', '/me/email/verify', { code }));
-      setCodeSent(false);
-      setCode('');
-      await reload();
-    } catch (err) {
-      setEMsg({ tone: 'error', text: errText(err, 'That code did not work. Try again.') });
-    } finally {
-      setEBusy(false);
-    }
-  };
-
-  const steps: { done: boolean; label: string; hint: string; icon: IconName; href?: Href }[] = [
-    { done: !!photoUrl, label: 'Add a profile photo', hint: 'Colleagues trust a face (tap your picture above)', icon: 'user' },
-    { done: !!profile?.phone, label: 'Add your phone number', hint: 'Private, never shown to others', icon: 'chat' },
-    { done: !!emailState?.verified, label: 'Verify your email', hint: 'Proves the account is yours', icon: 'shield' },
-    { done: (profile?.emergencyContacts ?? 0) > 0, label: 'Add an emergency contact', hint: 'Someone to tell if you share a trip', icon: 'alert', href: '/safety' },
-  ];
-  const left = steps.filter((x) => !x.done).length;
-  const pct = Math.round(((steps.length - left + 1) / (steps.length + 1)) * 100);
 
   return (
     <>
       <Section icon="user" title="Profile" sub={active ? 'This is how colleagues see you. Your phone number stays private.' : 'Your name as RYDO staff and colleagues see it.'}>
-        <InfoRow label="Name" value={nameVal} />
-        {active ? (canAddPhone ? <Field label="Phone (private)" value={phoneVal} onChangeText={setPhone} placeholder="+91 98765 43210" keyboardType="phone-pad" autoComplete="tel" error={pFields.phone} /> : <InfoRow label="Phone (private)" value={savedPhone ?? ''} />) : null}
-        {active ? (canAddGender ? <Select label="Gender (only used for women-only rides)" value={genderVal} options={GENDERS} onChange={setGender} /> : <InfoRow label="Gender (only used for women-only rides)" value={GENDERS.find((g) => g.value === savedGender)?.label ?? ''} />) : null}
-        <Text style={s.small}>{canAddPhone || canAddGender ? 'You can add a missing phone or gender once. After that, ask your HR team to change your details.' : 'Your name, phone and gender come from sign-up. Ask your HR team if something is wrong.'}</Text>
+        {/* Details from sign-up, shown as information (not form fields). */}
+        <View style={{ borderRadius: 16, backgroundColor: colors.surface, paddingHorizontal: 14 }}>
+          <InfoRow label="Name" value={nameVal} first />
+          {active ? <InfoRow label="Employee ID" value={profile?.employeeId ?? ''} /> : null}
+          {active && !canAddPhone ? <InfoRow label="Phone (private)" value={savedPhone ?? ''} /> : null}
+          <InfoRow label="Email" value={profile?.email ?? me?.user.email ?? ''} />
+          {active && !canAddGender ? <InfoRow label="Gender" value={GENDERS.find((g) => g.value === savedGender)?.label ?? ''} /> : null}
+        </View>
+        {active && canAddPhone ? <Field label="Add your phone (private)" value={phoneVal} onChangeText={setPhone} placeholder="+91 98765 43210" keyboardType="phone-pad" autoComplete="tel" error={pFields.phone} /> : null}
+        {active && canAddGender ? <Select label="Add your gender (only used for women-only rides)" value={genderVal} options={GENDERS} onChange={setGender} /> : null}
+        <Text style={s.small}>{canAddPhone || canAddGender ? 'You can add a missing phone or gender once. After that, ask your HR team to change your details.' : 'Your name, employee ID, phone, email and gender come from sign-up and cannot be changed. Ask your HR team if something is wrong.'}</Text>
         {pMsg ? <Notice tone={pMsg.tone}>{pMsg.text}</Notice> : null}
         <View style={{ flexDirection: 'row', gap: 10 }}>
           {canAddPhone || canAddGender ? <Button label="Save" loading={saving} disabled={!adding} onPress={saveProfile} style={{ flex: 1 }} /> : null}
@@ -121,45 +105,30 @@ function ProfileTab() {
         </View>
       </Section>
 
-      <Section icon="shield" title="Email" sub={emailState?.email ?? me?.user.email} aside={emailState ? <Badge tone={emailState.verified ? 'success' : 'warning'}>{emailState.verified ? 'Verified' : 'Not verified'}</Badge> : undefined}>
-        {emailState?.verified ? (
-          <Notice tone="ok">
-            Your email is verified{emailState.verifiedAt ? ` (${new Date(emailState.verifiedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}. Your company can trust it is really yours.
-          </Notice>
-        ) : emailState ? (
-          <>
-            <Text style={s.small}>Verify your email so your company knows this account is really yours. We email you a 6-digit code.</Text>
-            {codeSent ? (
-              <>
-                <Field label="6-digit code" value={code} onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} placeholder="123456" />
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <Button label="Verify email" loading={eBusy} disabled={code.length !== 6} onPress={verifyEmail} style={{ flex: 1 }} />
-                  <Button label="Send a new code" variant="ghost" disabled={eBusy} onPress={sendCode} />
-                </View>
-              </>
-            ) : (
-              <Button label="Send verification code" loading={eBusy} onPress={sendCode} />
-            )}
-          </>
-        ) : null}
-        {eMsg ? <Notice tone={eMsg.tone}>{eMsg.text}</Notice> : null}
-      </Section>
-
       {active && profile ? (
-        <Section icon="sparkle" title="Profile strength" aside={<Ring pct={pct} />}>
-          <Text style={s.small}>{left === 0 ? 'All done. Nice work.' : `${left} ${left === 1 ? 'step' : 'steps'} to go.`}</Text>
-          {steps.map((x) => (
-            <Pressable key={x.label} accessibilityRole={x.href && !x.done ? 'link' : undefined} disabled={x.done || !x.href} onPress={() => x.href && router.push(x.href)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 14, backgroundColor: x.done ? colors.successBg : colors.surface }}>
-              <View style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: x.done ? colors.successText : colors.white }}>
-                <Icon name={x.done ? 'check' : x.icon} size={15} color={x.done ? colors.white : colors.ink} />
+        <Section icon="chat" title="Additional phone number" sub="Optional. Private like your main number, never shown to colleagues.">
+          {extra === null && profile.additionalPhone ? (
+            <>
+              <View style={{ borderRadius: 16, backgroundColor: colors.surface, paddingHorizontal: 14 }}>
+                <InfoRow label="Additional phone" value={profile.additionalPhone} first />
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[s.strong, { fontSize: 15, color: x.done ? colors.successText : colors.ink }]}>{x.label}</Text>
-                {!x.done ? <Text style={[s.small, { fontSize: 12 }]}>{x.hint}</Text> : null}
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Button small label="Change" variant="ghost" style={{ flex: 1 }} onPress={() => setExtra(profile.additionalPhone ?? '')} />
+                <Button small label="Remove" variant="ghost" style={{ flex: 1 }} loading={extraBusy} onPress={() => saveExtra(null)} />
               </View>
-              {!x.done && x.href ? <Icon name="next" size={16} color={colors.muted} /> : null}
-            </Pressable>
-          ))}
+            </>
+          ) : extra === null ? (
+            <Button small label="Add an additional phone number" variant="ghost" onPress={() => setExtra('')} />
+          ) : (
+            <>
+              <Field label="Additional phone" value={extra} onChangeText={setExtra} placeholder="+91 98765 43210" keyboardType="phone-pad" autoComplete="tel" />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Button small label="Cancel" variant="ghost" style={{ flex: 1 }} onPress={() => (setExtra(null), setExtraMsg(undefined))} />
+                <Button small label="Save" style={{ flex: 1 }} loading={extraBusy} disabled={extra.trim().length < 7} onPress={() => saveExtra(extra.trim())} />
+              </View>
+            </>
+          )}
+          {extraMsg ? <Notice tone={extraMsg.tone}>{extraMsg.text}</Notice> : null}
         </Section>
       ) : null}
 
@@ -185,24 +154,13 @@ function ProfileTab() {
   );
 }
 
-/** Round percent badge (web Ring). */
-function Ring({ pct }: { pct: number }) {
-  return (
-    <View style={{ width: 48, height: 48, borderRadius: 24, borderWidth: 5, borderColor: pct >= 100 ? colors.lime : colors.surface2, borderTopColor: colors.lime, borderRightColor: pct >= 50 ? colors.lime : colors.surface2, borderBottomColor: pct >= 75 ? colors.lime : colors.surface2, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontSize: 12, fontWeight: '800', color: colors.ink }}>{pct}%</Text>
-    </View>
-  );
-}
 
 /** A detail that cannot be edited here: label and value, no input. */
-function InfoRow({ label, value }: { label: string; value: string }) {
+function InfoRow({ label, value, first }: { label: string; value: string; first?: boolean }) {
   return (
-    <View style={{ gap: 6 }}>
-      <Text style={s.label}>{label}</Text>
-      <View accessible accessibilityLabel={`${label}: ${value || 'not given'}`} style={{ minHeight: 52, borderRadius: 14, paddingHorizontal: 14, justifyContent: 'center', backgroundColor: colors.surface2, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <Text style={{ flex: 1, fontSize: 16, color: value ? colors.ink : colors.muted }}>{value || 'Not given'}</Text>
-        <Icon name="lock" size={16} color={colors.muted} />
-      </View>
+    <View accessible accessibilityLabel={`${label}: ${value || 'not given'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: first ? 0 : 1, borderTopColor: colors.line }}>
+      <Text style={[s.small, { width: 110 }]}>{label}</Text>
+      <Text style={{ flex: 1, fontSize: 16, fontWeight: '700', color: value ? colors.ink : colors.muted, textAlign: 'right' }} numberOfLines={2}>{value || 'Not given'}</Text>
     </View>
   );
 }

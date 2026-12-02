@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
-import { CAR_TYPE_LABEL, CAR_TYPES } from '@rydo/shared';
 import { colors } from '@/lib/theme';
 import { activeFilters, NO_FILTERS, type Draft } from '@/lib/places';
 import { Icon } from './icons';
-import { Button, Chip, Label, s, SwitchRow } from './ui';
+import { Button, Label, s, SwitchRow } from './ui';
 
-type Filters = Pick<Draft, 'womenOnly' | 'vehicleType' | 'ac' | 'carTypes'>;
+type Filters = Pick<Draft, 'womenOnly' | 'vehicleType'>;
 
 /**
- * Small segmented choice: Car / Bike, AC / Non-AC. Nothing picked = no preference;
+ * Small segmented choice: Car / Bike. Nothing picked = no preference;
  * tapping the picked option again unpicks it (back to `none`).
  */
 function Segment<T extends string>({ value, none, options, onChange }: { value: T; none: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
@@ -51,13 +50,12 @@ export function FiltersButton({ d, onPress }: { d: Draft; onPress: () => void })
   );
 }
 
-/** Bottom sheet with the ride search filters: vehicle, car type, AC and women-only. Applied with "Show rides". */
+/** Bottom sheet with the ride search filters: Car / Bike and women-only rides. */
 export function RideFilters({ visible, d, womenOnlyAllowed, onApply, onClose }: { visible: boolean; d: Draft; womenOnlyAllowed: boolean; onApply: (f: Filters) => void; onClose: () => void }) {
-  const [f, setF] = useState<Filters>({ womenOnly: d.womenOnly, vehicleType: d.vehicleType, ac: d.ac, carTypes: d.carTypes });
+  const [f, setF] = useState<Filters>({ womenOnly: d.womenOnly, vehicleType: d.vehicleType });
   useEffect(() => {
-    if (visible) setF({ womenOnly: d.womenOnly, vehicleType: d.vehicleType, ac: d.ac, carTypes: d.carTypes });
-  }, [visible, d.womenOnly, d.vehicleType, d.ac, d.carTypes]);
-  const bike = f.vehicleType === 'BIKE';
+    if (visible) setF({ womenOnly: d.womenOnly, vehicleType: d.vehicleType });
+  }, [visible, d.womenOnly, d.vehicleType]);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -66,7 +64,7 @@ export function RideFilters({ visible, d, womenOnlyAllowed, onApply, onClose }: 
         <ScrollView contentContainerStyle={{ padding: 20, gap: 18 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Text style={[s.h2, { flex: 1 }]}>Filters</Text>
-            <Pressable accessibilityRole="button" onPress={() => setF({ ...NO_FILTERS })} hitSlop={8}>
+            <Pressable accessibilityRole="button" onPress={() => setF({ womenOnly: NO_FILTERS.womenOnly, vehicleType: NO_FILTERS.vehicleType })} hitSlop={8}>
               <Text style={{ fontWeight: '800', color: colors.ink, textDecorationLine: 'underline' }}>Clear all</Text>
             </Pressable>
           </View>
@@ -80,39 +78,10 @@ export function RideFilters({ visible, d, womenOnlyAllowed, onApply, onClose }: 
                 { value: 'CAR', label: 'Car' },
                 { value: 'BIKE', label: 'Bike' },
               ]}
-              onChange={(vehicleType) => setF({ ...f, vehicleType, ...(vehicleType === 'BIKE' ? { carTypes: [], ac: 'ANY' as const } : {}) })}
+              onChange={(vehicleType) => setF({ ...f, vehicleType })}
             />
             {f.vehicleType === 'ANY' ? <Text style={s.small}>Pick one, or leave both off to see cars and bikes.</Text> : null}
           </View>
-
-          {!bike ? (
-            <>
-              <View style={{ gap: 10 }}>
-                <Label>Car type</Label>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {CAR_TYPES.map((t) => {
-                    const on = f.carTypes.includes(t);
-                    return <Chip key={t} tone="lime" label={CAR_TYPE_LABEL[t]} selected={on} onPress={() => setF({ ...f, carTypes: on ? f.carTypes.filter((x) => x !== t) : [...f.carTypes, t] })} />;
-                  })}
-                </View>
-                <Text style={s.small}>{f.carTypes.length ? 'Only these car types. Bikes and cars without a type are hidden.' : 'All car types.'}</Text>
-              </View>
-
-              <View style={{ gap: 10 }}>
-                <Label>Air conditioning</Label>
-                <Segment
-                  value={f.ac}
-                  none="ANY"
-                  options={[
-                    { value: 'AC', label: 'AC' },
-                    { value: 'NON_AC', label: 'Non-AC' },
-                  ]}
-                  onChange={(ac) => setF({ ...f, ac })}
-                />
-                {f.ac === 'ANY' ? <Text style={s.small}>Leave both off to see AC and non-AC rides.</Text> : null}
-              </View>
-            </>
-          ) : null}
 
           {womenOnlyAllowed ? (
             <View style={{ gap: 4 }}>

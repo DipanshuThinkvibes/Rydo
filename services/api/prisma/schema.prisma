@@ -322,6 +322,8 @@ model User {
   email        String     @unique @db.Citext
   name         String
   phone        String?                                // never shown to other users; masked calls only
+  /// A second number the person adds in their profile (optional, private). The sign-up phone above is fixed.
+  additionalPhone String?  @map("additional_phone")
   photoKey     String?    @map("photo_key")
   /// Set when the person proved they own this email (email code or Google). Null = not verified yet.
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz

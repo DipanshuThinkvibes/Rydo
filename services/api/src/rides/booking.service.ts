@@ -222,7 +222,11 @@ export class BookingService {
     await tx.$executeRaw`UPDATE memberships SET reliability_score = GREATEST(0, reliability_score - 5) WHERE id = ${membershipId}::uuid`;
   }
 
-  /** Rider cancels. Inside the company's free window it counts as late and lowers their reliability. */
+  /**
+   * Rider cancels. Inside the company's free window it counts as late and lowers their reliability.
+   * A rider who has not got in can cancel even after the departure time (the trip may have started without them);
+   * only a finished ride is refused. A booking left on a ride the driver already cancelled closes without a penalty.
+   */
   async cancelBooking(org: OrgRef, bookingId: string, actorUserId: string, reason?: string) {
     const settings = await this.matching.settings(org.organizationId);
     const result = await this.prisma.$transaction(async (tx) => {
@@ -230,27 +234,35 @@ export class BookingService {
       if (!b) throw new AppError('NOT_FOUND', 'Booking not found.', 404);
       if (b.status !== 'CONFIRMED') throw new AppError('CONFLICT', `This booking is ${b.status.toLowerCase().replace(/_/g, ' ')}.`, 409);
       const [ride] = await tx.$queryRaw<RideLock[]>`SELECT id, driver_membership_id AS "driverMembershipId", depart_at AS "departAt", status::text FROM rides WHERE id = ${b.rideId}::uuid FOR UPDATE`;
-      if (ride.departAt <= new Date()) throw new AppError('CONFLICT', 'This ride has already started.', 409);
-      const late = ride.departAt.getTime() - Date.now() < settings.freeCancelHours * 3_600_000;
+      if (ride.status === 'COMPLETED') throw new AppError('CONFLICT', 'This ride is already over.', 409);
+      const rideGone = ride.status === 'CANCELLED';
+      const late = !rideGone && ride.departAt.getTime() - Date.now() < settings.freeCancelHours * 3_600_000;
       await tx.booking.update({ where: { id: b.id }, data: { status: 'CANCELLED_BY_RIDER', cancelledAt: new Date(), lateCancel: late } });
-      await tx.$executeRaw`UPDATE rides SET seats_booked = seats_booked - ${b.seats}, status = CASE WHEN status = 'FULL' THEN 'SCHEDULED'::"RideStatus" ELSE status END, updated_at = now() WHERE id = ${ride.id}::uuid`;
+      if (!rideGone) await tx.$executeRaw`UPDATE rides SET seats_booked = GREATEST(0, seats_booked - ${b.seats}), status = CASE WHEN status = 'FULL' THEN 'SCHEDULED'::"RideStatus" ELSE status END, updated_at = now() WHERE id = ${ride.id}::uuid`;
       if (late) await this.lowerReliability(tx, org.membershipId);
       await this.audit.log({ organizationId: org.organizationId, actorUserId, action: 'BOOKING_CANCELLED', entityType: 'booking', entityId: b.id, after: { late, reason } }, tx);
-      return { late, driverMembershipId: ride.driverMembershipId, rideId: ride.id };
+      return { late, driverMembershipId: ride.driverMembershipId, rideId: ride.id, rideGone };
     });
-    await this.notify.notifyMembership(result.driverMembershipId, { type: 'BOOKING_CANCELLED', title: `${await name(this.prisma, org.membershipId)} cancelled their seat`, body: reason ?? 'A seat is free again on your ride.', data: { bookingId }, email: true });
+    if (result.rideGone) return { late: false };
+    await this.notify.notifyMembership(result.driverMembershipId, { type: 'BOOKING_CANCELLED', title: `${await name(this.prisma, org.membershipId)} cancelled their seat`, body: reason ?? 'A seat is free again on your ride.', data: { bookingId, rideId: result.rideId }, email: true });
     // A seat is free again: offer it to people on the waitlist (first come, first served).
     await this.waitlist.check(org.organizationId, { onlyRideIds: [result.rideId] }).catch((e) => this.log.warn(`waitlist after cancel: ${(e as Error).message}`));
     return { late: result.late };
   }
 
-  /** Driver cancels one ride: every rider is told; late cancels lower the driver's reliability. */
+  /**
+   * Driver cancels one ride (also used when a ride plan is stopped): every booked rider is told and their booking is
+   * cancelled; late cancels lower the driver's reliability. A trip already started can be cancelled only while nobody is on board.
+   */
   async cancelRide(org: OrgRef, rideId: string, actorUserId: string, reason?: string) {
     const settings = await this.matching.settings(org.organizationId);
     const { riders, late } = await this.prisma.$transaction(async (tx) => {
       const [ride] = await tx.$queryRaw<RideLock[]>`SELECT id, driver_membership_id AS "driverMembershipId", depart_at AS "departAt", status::text FROM rides WHERE id = ${rideId}::uuid AND organization_id = ${org.organizationId}::uuid FOR UPDATE`;
       if (!ride || ride.driverMembershipId !== org.membershipId) throw new AppError('NOT_FOUND', 'Ride not found.', 404);
-      if (!['SCHEDULED', 'FULL'].includes(ride.status)) throw new AppError('CONFLICT', `This ride is ${ride.status.toLowerCase()}.`, 409);
+      if (ride.status === 'IN_PROGRESS') {
+        const aboard = await tx.booking.count({ where: { rideId, status: { in: ['BOARDED', 'COMPLETED'] } } });
+        if (aboard) throw new AppError('CONFLICT', 'Riders are on board. Finish the trip instead of cancelling it.', 409);
+      } else if (!['SCHEDULED', 'FULL'].includes(ride.status)) throw new AppError('CONFLICT', `This ride is ${ride.status.toLowerCase().replace('_', ' ')}.`, 409);
       const confirmed = await tx.booking.findMany({ where: { rideId, status: 'CONFIRMED' } });
       const late = confirmed.length > 0 && ride.departAt.getTime() - Date.now() < settings.freeCancelHours * 3_600_000;
       await tx.booking.updateMany({ where: { rideId, status: 'CONFIRMED' }, data: { status: 'CANCELLED_BY_DRIVER', cancelledAt: new Date() } });

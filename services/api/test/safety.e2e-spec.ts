@@ -174,6 +174,17 @@ describe('Safety, profile and car filters', () => {
       expect((await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ gender: 'FEMALE' }).expect(400)).body.error.fields.gender).toBeDefined();
       const u = await prisma.user.findUniqueOrThrow({ where: { id: w.users.arjun } });
       expect(u).toMatchObject({ name, phone: '+91 98888 77777', gender: 'MALE' });
+      // The profile shows the employee ID from sign-up next to them (read-only).
+      await prisma.membership.update({ where: { id: w.ms.arjun }, data: { employeeCode: 'EMP-204' } });
+      expect((await api(app).get('/api/v1/me/profile').set(w.as('arjun')).expect(200)).body.data).toMatchObject({ employeeId: 'EMP-204', gender: 'MALE' });
+      // An additional phone can be added, changed and removed any time; the sign-up phone stays as it was.
+      await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ additionalPhone: 'not a phone' }).expect(400);
+      await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ additionalPhone: '+91 97777 66666' }).expect(200);
+      await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ additionalPhone: '+91 95555 44444' }).expect(200);
+      expect((await api(app).get('/api/v1/me/profile').set(w.as('arjun')).expect(200)).body.data).toMatchObject({ phone: '+91 98888 77777', additionalPhone: '+91 95555 44444' });
+      expect(JSON.stringify((await api(app).get(`/api/v1/members/${w.ms.arjun}/card`).set(w.as('priya')).expect(200)).body.data)).not.toContain('95555');
+      await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ additionalPhone: null }).expect(200);
+      expect((await api(app).get('/api/v1/me/profile').set(w.as('arjun')).expect(200)).body.data.additionalPhone).toBeNull();
     });
 
     it('updates the phone number, which stays private', async () => {

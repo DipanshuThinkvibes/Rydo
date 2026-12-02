@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
-import { router, type Href } from 'expo-router';
+import { router } from 'expo-router';
+import { noticeTarget } from '@/lib/notify-target';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/lib/theme';
 import { api, apiWithMeta, errText } from '@/lib/api';
@@ -14,23 +15,14 @@ interface Item {
   type: string;
   title: string;
   body: string;
-  data: { rideId?: string; issueId?: string; surveyId?: string } | null;
+  data: Record<string, unknown> | null;
   read: boolean;
   createdAt: string;
 }
 
-/** Where a notification leads on the phone, when it points somewhere (same rules as the web inbox). */
-function target(n: Item, isAdmin: boolean): Href | null {
-  if (n.type === 'CHAT_MESSAGE') return '/messages';
-  if (n.type === 'SURVEY') return n.data?.surveyId ? { pathname: '/survey/[id]', params: { id: n.data.surveyId } } : '/account';
-  if (n.type === 'ISSUE_UPDATE') return '/account';
-  if (n.type === 'ISSUE_REPORTED' && isAdmin) return '/admin';
-  return null;
-}
-
 /** The full notifications inbox (the bell on Home only shows a dot). GET /me/notifications, POST /me/notifications/read. */
 export default function Notifications() {
-  const { isAdmin } = useSession();
+  const { isAdmin, membership } = useSession();
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const { data, reload, error } = useData(() => apiWithMeta<Item[], { unread?: number }>('GET', '/me/notifications'), [], 30_000);
@@ -46,6 +38,13 @@ export default function Notifications() {
   };
 
   const unread = data?.meta.unread ?? 0;
+
+  // Tapping a notification marks it read and opens the page it is about.
+  const open = async (n: Item) => {
+    if (!n.read) api('POST', `/me/notifications/${n.id}/read`).then(reload, () => undefined);
+    const to = await noticeTarget(n, { membershipId: membership?.id ?? null, isAdmin });
+    if (to) router.push(to);
+  };
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }}>
       <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (setRefreshing(true), await reload(), setRefreshing(false))} />}>
@@ -61,9 +60,8 @@ export default function Notifications() {
         {!data && !error ? <Loading /> : null}
         {data?.data.length === 0 ? <Empty title="Nothing here yet">Ride requests, chat messages, issue updates and announcements show up here.</Empty> : null}
         {data?.data.map((n) => {
-          const to = target(n, isAdmin);
           return (
-            <Card key={n.id} onPress={to ? () => router.push(to) : undefined} style={[{ gap: 4 }, !n.read && { borderLeftWidth: 4, borderLeftColor: colors.lime }]}>
+            <Card key={n.id} onPress={() => open(n)} style={[{ gap: 4 }, !n.read && { borderLeftWidth: 4, borderLeftColor: colors.lime }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Text style={[s.strong, { flex: 1 }]} numberOfLines={2}>{n.title}</Text>
                 {!n.read ? <Badge tone="lime">new</Badge> : null}

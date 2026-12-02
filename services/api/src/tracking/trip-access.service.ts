@@ -1,9 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import type { OrgRoleName } from '@rydo/shared';
+import { CHAT_RETENTION_DAYS, type OrgRoleName } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
 const ADMIN: OrgRoleName[] = ['ORG_ADMIN', 'OPS_ADMIN', 'HR_ADMIN'];
 const RIDER_STATUSES = ['CONFIRMED', 'BOARDED', 'COMPLETED', 'NO_SHOW'] as const;
+
+/**
+ * Can the driver and this rider still write to each other? Yes before and during the ride, and after it is completed
+ * (for as long as chat is kept, CHAT_RETENTION_DAYS). No once the seat or the ride is cancelled, or the rider was a no-show.
+ */
+export function chatOpen(bookingStatus: string, ride: { status: string; departAt: Date }, now = Date.now()) {
+  if (!['CONFIRMED', 'BOARDED', 'COMPLETED'].includes(bookingStatus)) return false;
+  if (['SCHEDULED', 'FULL', 'IN_PROGRESS'].includes(ride.status)) return true;
+  return ride.status === 'COMPLETED' && ride.departAt.getTime() > now - CHAT_RETENTION_DAYS * 86_400_000;
+}
 
 export interface Viewer {
   role: 'DRIVER' | 'RIDER' | 'ADMIN';
@@ -19,9 +29,19 @@ export interface ChatThread {
   riderMembershipId: string;
   as: 'DRIVER' | 'RIDER';
   canSend: boolean;
-  /** Ride over or booking ended: history stays readable, nothing new can be written. */
+  /** Chat closed: history stays readable, nothing new can be written (see closedReason). */
   archived: boolean;
   blocked: boolean;
+  /** Why nothing can be written: the ride was cancelled, the rider was a no-show, or the ride ended over 3 months ago. */
+  closedReason: 'RIDE_CANCELLED' | 'NO_SHOW' | 'EXPIRED' | null;
+}
+
+/** The reason a chat is closed, for a thread whose booking still exists (a cancelled seat has no thread at all). */
+export function chatClosedReason(bookingStatus: string, ride: { status: string; departAt: Date }): ChatThread['closedReason'] {
+  if (chatOpen(bookingStatus, ride)) return null;
+  if (ride.status === 'CANCELLED') return 'RIDE_CANCELLED';
+  if (bookingStatus === 'NO_SHOW') return 'NO_SHOW';
+  return 'EXPIRED';
 }
 
 /** Who may see a ride live: its driver, its booked riders, and the company's admins. Nobody else. */
@@ -61,7 +81,7 @@ export class TripAccessService {
    * ("archived" afterwards), and never between people who blocked each other.
    */
   async chatThread(org: { organizationId: string; membershipId: string }, rideId: string, riderMembershipId: string): Promise<ChatThread | null> {
-    const ride = await this.prisma.ride.findFirst({ where: { id: rideId, organizationId: org.organizationId }, select: { driverMembershipId: true, status: true } });
+    const ride = await this.prisma.ride.findFirst({ where: { id: rideId, organizationId: org.organizationId }, select: { driverMembershipId: true, status: true, departAt: true } });
     if (!ride || riderMembershipId === ride.driverMembershipId) return null;
     const isDriver = ride.driverMembershipId === org.membershipId;
     const isRider = riderMembershipId === org.membershipId;
@@ -72,7 +92,7 @@ export class TripAccessService {
       where: { OR: [{ blockerId: ride.driverMembershipId, blockedId: riderMembershipId }, { blockerId: riderMembershipId, blockedId: ride.driverMembershipId }] },
       select: { blockerId: true },
     });
-    const live = ['CONFIRMED', 'BOARDED'].includes(booking.status) && ['SCHEDULED', 'FULL', 'IN_PROGRESS'].includes(ride.status);
+    const live = chatOpen(booking.status, ride);
     return {
       rideId,
       organizationId: org.organizationId,
@@ -82,6 +102,7 @@ export class TripAccessService {
       canSend: live && !blocked,
       archived: !live,
       blocked: !!blocked,
+      closedReason: chatClosedReason(booking.status, ride),
     };
   }
 

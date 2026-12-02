@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
-import { colors, isDark } from '@/lib/theme';
-import { LIGHT_STYLE, useGoogle } from './route-map.native';
+import { colors } from '@/lib/theme';
+import { LIGHT_STYLE, MapProblem, useGoogle, useMapHealth } from './route-map.native';
 import { Icon } from './icons';
 import type { PinMapProps } from './pin-map-types';
 
@@ -13,10 +13,12 @@ const ZOOM = { latitudeDelta: 0.0035, longitudeDelta: 0.0035 };
  * A map with a pin fixed in its middle: drag the map (or tap a spot) to move the pin to the exact place.
  * Same props as the browser preview in pin-map.tsx.
  */
-export function PinMap({ start, jumpTo, onMove, onDragStart, dark: darkProp, style }: PinMapProps) {
-  const dark = darkProp ?? isDark();
+export function PinMap({ start, jumpTo, onMove, onDragStart, style }: PinMapProps) {
+  // Always the standard light map (the dark scheme is blank on many Android phones; see route-map.native.tsx).
+  const dark = false;
   const ref = useRef<MapView>(null);
   const [lifted, setLifted] = useState(false);
+  const health = useMapHealth();
 
   useEffect(() => {
     if (jumpTo) ref.current?.animateToRegion({ latitude: jumpTo.at.lat, longitude: jumpTo.at.lng, ...ZOOM }, 350);
@@ -25,11 +27,14 @@ export function PinMap({ start, jumpTo, onMove, onDragStart, dark: darkProp, sty
   return (
     <View style={[{ overflow: 'hidden', backgroundColor: dark ? colors.inkBg : '#EEF1F5' }, style]}>
       <MapView
+        key={health.mapKey}
         ref={ref}
         style={{ flex: 1 }}
-        userInterfaceStyle={dark ? 'dark' : 'light'}
+        userInterfaceStyle="light"
         provider={useGoogle ? PROVIDER_GOOGLE : undefined}
-        customMapStyle={useGoogle ? LIGHT_STYLE : undefined}
+        customMapStyle={useGoogle && health.styled ? LIGHT_STYLE : undefined}
+        onMapReady={health.onMapReady}
+        onMapLoaded={health.onMapLoaded}
         initialRegion={{ latitude: start.lat, longitude: start.lng, ...ZOOM }}
         showsUserLocation
         showsMyLocationButton={false}
@@ -50,6 +55,7 @@ export function PinMap({ start, jumpTo, onMove, onDragStart, dark: darkProp, sty
         accessibilityLabel="Map. Drag it to put the pin on the exact spot."
       />
       <CenterPin lifted={lifted} />
+      {health.problem ? <MapProblem problem={health.problem} onRetry={health.retry} /> : null}
     </View>
   );
 }

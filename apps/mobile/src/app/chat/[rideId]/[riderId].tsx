@@ -17,8 +17,14 @@ interface Meta {
   canSend: boolean;
   archived: boolean;
   blocked: boolean;
+  closedReason: 'RIDE_CANCELLED' | 'NO_SHOW' | 'EXPIRED' | null;
   as: 'DRIVER' | 'RIDER';
 }
+const CLOSED: Record<NonNullable<Meta['closedReason']>, string> = {
+  RIDE_CANCELLED: 'This chat is closed because the ride was cancelled.',
+  NO_SHOW: 'This chat is closed because the rider did not turn up.',
+  EXPIRED: 'This chat is closed because the ride was more than 3 months ago.',
+};
 
 /** Prototype screen 9: private chat between the driver and one rider of a ride. Phone numbers stay hidden. */
 export default function Chat() {
@@ -96,9 +102,10 @@ export default function Chat() {
         />
 
         {error ? <View style={{ paddingHorizontal: 16 }}><Notice tone="error">{error}</Notice></View> : null}
-        {msgs.data && !canSend ? (
+        {/* Closed (ride over, blocked, or the seat was cancelled): no message box, just why. */}
+        {(msgs.data && !canSend) || (!msgs.data && msgs.error) ? (
           <View style={{ padding: 16 }}>
-            <Notice tone="info">{meta?.blocked ? 'You cannot message this person.' : 'This chat is closed because the ride has ended.'}</Notice>
+            <Notice tone="info">{!msgs.data && msgs.error ? errText(msgs.error, 'This chat is not available.') : meta?.blocked ? 'You cannot message this person.' : CLOSED[meta?.closedReason ?? 'EXPIRED']}</Notice>
           </View>
         ) : (
           <View style={{ paddingBottom: 8, gap: 10, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10 }}>

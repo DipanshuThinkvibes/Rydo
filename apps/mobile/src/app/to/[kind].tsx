@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { fmtClock } from '@/lib/format';
 import { useData } from '@/lib/hooks';
 import { useCurrentLocation } from '@/lib/location';
+import { LocationPrompt } from '@/components/location-prompt';
 import { commuteEnds, getOffices, getPlaces, savedPlace, updateDraft } from '@/lib/places';
 import type { Office } from '@/lib/types';
 import { Icon } from '@/components/icons';
@@ -78,6 +79,7 @@ export default function ToPlace() {
       </View>
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 130, gap: 18 }} keyboardShouldPersistTaps="handled">
+        <LocationPrompt problem={here.problem} onRetry={here.retry} />
         {/* The trip: from → to */}
         <View style={{ backgroundColor: colors.panel, borderRadius: 22, padding: 16, gap: 12 }}>
           <Pressable accessibilityRole="button" accessibilityLabel={`Start: ${from?.label ?? 'not set'}. Change`} onPress={() => setPicking(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>

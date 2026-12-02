@@ -70,7 +70,8 @@ export interface Draft {
 }
 
 /** How many filters are switched on (shown on the Filters button). */
-export const activeFilters = (d: Draft) => (d.womenOnly ? 1 : 0) + (d.vehicleType !== 'ANY' ? 1 : 0) + (d.ac !== 'ANY' ? 1 : 0) + (d.vehicleType !== 'BIKE' && d.carTypes.length ? 1 : 0);
+/** Find a ride filters are only Car / Bike and women-only rides (AC and car type are no longer offered). */
+export const activeFilters = (d: Draft) => (d.womenOnly ? 1 : 0) + (d.vehicleType !== 'ANY' ? 1 : 0);
 export const NO_FILTERS: Pick<Draft, 'womenOnly' | 'vehicleType' | 'ac' | 'carTypes'> = { womenOnly: false, vehicleType: 'ANY', ac: 'ANY', carTypes: [] };
 
 function nextQuarter() {
@@ -80,7 +81,7 @@ function nextQuarter() {
   return addMinutes(`${String(h).padStart(2, '0')}:00`, q);
 }
 
-const fresh = (): Draft => ({ pickup: null, drop: null, leaveNow: false, date: isoDay(1), time: '', seats: 1, ...NO_FILTERS });
+const fresh = (): Draft => ({ pickup: null, drop: null, leaveNow: false, date: '', time: '', seats: 1, ...NO_FILTERS });
 
 export const draft: { value: Draft; search: RideSearch | null; results: RideMatch[]; chosen: RideMatch | null } = {
   value: fresh(),
@@ -95,7 +96,7 @@ export function updateDraft(p: Partial<Draft>) {
 
 /** The search body for the API: a window from 15 min before to 45 min after the wanted time. */
 export function searchBody(d: Draft): RideSearch | null {
-  if (!d.pickup || !d.drop || (!d.leaveNow && !d.time)) return null;
+  if (!d.pickup || !d.drop || (!d.leaveNow && (!d.time || !d.date))) return null;
   const date = d.leaveNow ? isoDay(0) : d.date;
   const time = d.leaveNow ? nextQuarter() : d.time;
   const from = d.leaveNow ? nowHHMM() : addMinutes(time, -15);
@@ -105,10 +106,8 @@ export function searchBody(d: Draft): RideSearch | null {
     date,
     fromTime: from,
     toTime: addMinutes(time, d.leaveNow ? 60 : 45),
-    seats: d.seats,
+    seats: 1, // a rider books one seat
     womenOnly: d.womenOnly,
     ...(d.vehicleType !== 'ANY' ? { vehicleType: d.vehicleType } : {}),
-    ...(d.ac !== 'ANY' ? { ac: d.ac === 'AC' } : {}),
-    ...(d.vehicleType !== 'BIKE' && d.carTypes.length ? { carTypes: d.carTypes } : {}),
   };
 }

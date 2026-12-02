@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import * as Location from 'expo-location';
+import { askForLocation } from '@/lib/location';
 import type { LatLng, Place } from '@rydo/shared';
 import { colors } from '@/lib/theme';
 import { metresBetween, reverseGeocode } from '@/lib/places';
@@ -80,11 +81,22 @@ export function PinAdjust({ start, here, title, onConfirm, onBack }: { start: Pl
       </View>
       <View style={{ flex: 1 }}>
         <PinMap start={start} jumpTo={jump} onDragStart={() => setMoving(true)} onMove={setAt} style={{ flex: 1 }} />
-        {mine ? (
-          <View style={{ position: 'absolute', right: 16, bottom: 16 }}>
-            <RoundButton icon="pin" label="Use my location" onPress={() => setJump({ at: mine, key: Date.now() })} />
-          </View>
-        ) : null}
+        <View style={{ position: 'absolute', right: 16, bottom: 16 }}>
+          <RoundButton
+            icon="pin"
+            label={mine ? 'Use my location' : 'Turn on location'}
+            onPress={async () => {
+              if (mine) return setJump({ at: mine, key: Date.now() });
+              // No location yet: ask (or open Settings), then fly to where the phone is.
+              if (!(await askForLocation().catch(() => false))) return;
+              const pos = await Location.getLastKnownPositionAsync().then((p) => p ?? Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })).catch(() => null);
+              if (!pos) return;
+              const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+              setMine(p);
+              setJump({ at: p, key: Date.now() });
+            }}
+          />
+        </View>
       </View>
       <View style={{ padding: 20, paddingBottom: 30, gap: 14, borderTopWidth: 1, borderTopColor: colors.line }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>

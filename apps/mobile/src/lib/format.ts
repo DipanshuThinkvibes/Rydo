@@ -153,3 +153,6 @@ export function fmtWhenFriendly(iso: string | Date, now: Date = new Date()): str
   if (isoDay(0, d) === isoDay(-1, now)) return `Yesterday, ${fmtTime(d)}`;
   return `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`}, ${fmtTime(d)}`;
 }
+
+/** "Mon, 24 Nov · 8:30 AM": a date in history lists (any day, past or future). */
+export const fmtDay = (iso: string | Date) => `${new Date(iso).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} · ${fmtTime(iso)}`;

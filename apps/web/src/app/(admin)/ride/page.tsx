@@ -1,12 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { Place, RideMatch } from "@rydo/shared";
+import { RIDER_SEATS, type Place, type RideMatch } from "@rydo/shared";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { dayChip, fmtDay, fmtTime, isoDay, nextWorkday } from "@/lib/format";
 import { toPath } from "@/lib/use-now";
-import { Avatar, Badge, Button, Card, EmptyState, Notice, PageHeader, Ring, Segmented, Skeleton, Stepper, Toggle } from "@/components/ui";
+import { Avatar, Badge, Button, Card, EmptyState, Notice, PageHeader, Ring, Segmented, Skeleton, Toggle } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { EndSquare, PlaceField, Plate, StartDot, useOffices } from "@/components/trip-bits";
 import { MapView, type MapMarker, type MapRoute } from "@/components/map/map-view";
@@ -26,7 +26,7 @@ export default function FindRidePage() {
   const [date, setDate] = useState(nextWorkday);
   const [from, setFrom] = useState("08:00");
   const [to, setTo] = useState("09:30");
-  const [seats, setSeats] = useState(1);
+  const seats = RIDER_SEATS; // a rider always books one seat
   const [vehicleType, setVehicleType] = useState<"" | "CAR" | "BIKE">("");
   const [womenOnly, setWomenOnly] = useState(false);
   const [carTypes, setCarTypes] = useState<("HATCHBACK" | "SEDAN" | "SUV")[]>([]);
@@ -201,10 +201,6 @@ export default function FindRidePage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="text-sm font-bold">Seats</span>
-                <Stepper label="Seats" value={seats} onChange={setSeats} min={1} max={3} />
-              </div>
               <Segmented label="Vehicle" value={vehicleType} onChange={setVehicleType} options={[{ value: "", label: "Any" }, { value: "CAR", label: "Car" }, { value: "BIKE", label: "Bike" }]} />
               {vehicleType !== "BIKE" && (
                 <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Car type">
@@ -331,7 +327,7 @@ export default function FindRidePage() {
                         request(m);
                       }}
                     >
-                      Request {seats === 1 ? "a seat" : `${seats} seats`}
+                      Request a seat
                       <Icon name="arrowRight" size={16} />
                     </Button>
                   )}

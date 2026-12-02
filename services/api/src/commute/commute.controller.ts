@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { commuteUpdateSchema, homePlaceSchema, preferredDriverSchema, waitlistCreateSchema, type CommuteUpdate, type Place, type WaitlistCreate } from '@rydo/shared';
+import { AppError } from '../common/app-error';
 import { ZodPipe } from '../common/zod.pipe';
 import { Org, type OrgContext } from '../common/request-context';
 import { OrgScoped, RequireFeature } from '../tenancy/decorators';
@@ -60,9 +61,11 @@ export class CommuteController {
   }
 
   @Get('commute')
-  async week(@Org() org: OrgContext, @Query('days') days?: string) {
-    const n = Math.max(1, Math.min(28, Number(days) || 14));
-    return { data: await this.commute.week(org, n) };
+  async week(@Org() org: OrgContext, @Query('days') days?: string, @Query('from') from?: string) {
+    // `from` (YYYY-MM-DD) loads a month of the calendar; without it the list starts today (web).
+    if (from !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new AppError('VALIDATION_ERROR', 'from must be a date like 2026-12-01.', 400, { from: 'Use YYYY-MM-DD.' });
+    const n = Math.max(1, Math.min(42, Number(days) || 14));
+    return { data: await this.commute.week(org, n, from) };
   }
 
   @Put('commute')

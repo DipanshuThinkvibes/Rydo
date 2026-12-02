@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -23,8 +23,11 @@ const STATUS: Record<Exclude<Wait['status'], 'EXPIRED'>, { label: string; tone: 
   WAITING: { label: 'waiting', tone: 'neutral' },
 };
 
-/** Days you're waiting for a seat (joined in Find a ride or by the commute planner). GET/DELETE /me/waitlist. */
-export default function Waitlist() {
+/**
+ * Days you're waiting for a seat (joined in Find a ride or by the commute planner). GET/DELETE /me/waitlist.
+ * Its own page, and the Waitlist section of My rides (`embedded`: no page title, `top` shown first).
+ */
+export default function Waitlist({ embedded, top }: { embedded?: boolean; top?: ReactNode } = {}) {
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const { data, reload, error } = useData(() => api<Wait[]>('GET', '/me/waitlist'), [], 30_000);
@@ -50,13 +53,16 @@ export default function Waitlist() {
       },
     ]);
 
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }}>
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (setRefreshing(true), await reload(), setRefreshing(false))} />}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <BackButton />
-          <Text accessibilityRole="header" style={[s.h1, { flex: 1 }]}>My waitlist</Text>
-        </View>
+  const body = (
+      <ScrollView contentContainerStyle={{ padding: 20, gap: 12, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (setRefreshing(true), await reload(), setRefreshing(false))} />}>
+        {embedded ? null : (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+            <BackButton />
+            <Text accessibilityRole="header" style={[s.h1, { flex: 1 }]}>My waitlist</Text>
+          </View>
+        )}
+        {top}
+        {embedded ? <Text style={[s.h2, { marginTop: 6 }]}>Waiting for a seat</Text> : null}
         <Text style={s.small}>When a seat opens on one of these routes, you get it first. If you chose &quot;send the request for me&quot;, RYDO asks the driver for you.</Text>
         {error && !data ? <Notice tone="error">{errText(error)}</Notice> : null}
         {!data && !error ? <Loading /> : null}
@@ -91,6 +97,6 @@ export default function Waitlist() {
           );
         })}
       </ScrollView>
-    </SafeAreaView>
   );
+  return embedded ? body : <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }}>{body}</SafeAreaView>;
 }

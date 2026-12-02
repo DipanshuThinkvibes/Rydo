@@ -93,6 +93,19 @@ describe('Ride plans and generation', () => {
     expect(seats.body.error.fields.seats).toBeDefined();
     const days = await api(app).post('/api/v1/ride-plans').set(as('rahul', 'A')).send(plan('rahul', { daysOfWeek: [] })).expect(400);
     expect(days.body.error.fields.daysOfWeek).toBeDefined();
+    // a one-off date from the calendar: not in the past, not more than 60 days ahead
+    const iso = (n: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + n * 86_400_000));
+    const past = await api(app).post('/api/v1/ride-plans').set(as('rahul', 'A')).send(plan('rahul', { daysOfWeek: [], oneOffDate: iso(-1) })).expect(400);
+    expect(past.body.error.fields.oneOffDate).toBeDefined();
+    const far = await api(app).post('/api/v1/ride-plans').set(as('rahul', 'A')).send(plan('rahul', { daysOfWeek: [], oneOffDate: iso(61) })).expect(400);
+    expect(far.body.error.fields.oneOffDate).toBeDefined();
+  });
+
+  it('a one-off date far ahead is accepted; its ride is created once it is within 14 days', async () => {
+    const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 40 * 86_400_000));
+    const res = (await api(app).post('/api/v1/ride-plans').set(as('rahul', 'A')).send(plan('rahul', { daysOfWeek: [], oneOffDate: iso, returnTime: undefined })).expect(201)).body.data;
+    expect(res.ridesCreated).toBe(0);
+    await api(app).delete(`/api/v1/ride-plans/${res.id}`).set(as('rahul', 'A')).expect(200);
   });
 
   it('publishing creates weekday rides both ways for 14 days at 08:30 / 18:30 India time', async () => {

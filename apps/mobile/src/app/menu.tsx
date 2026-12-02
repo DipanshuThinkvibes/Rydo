@@ -17,19 +17,21 @@ type Item = { href: Href; label: string; icon: IconName; member?: boolean; orgOn
 /** Same groups, names and order as the web side menu (apps/web/src/components/app-shell.tsx). */
 const GROUPS: { title?: string; items: Item[] }[] = [
   {
+    // Home, Find a ride, My week, Drive and Chat are on the tabs and Home; the profile opens from the picture on Home.
     items: [
-      { href: '/dashboard', label: 'Home', icon: 'sparkle', member: true },
-      { href: '/plan', label: 'Find a ride', icon: 'search', member: true },
-      { href: '/trips', label: 'My trips', icon: 'ticket', member: true },
-      { href: '/commute', label: 'My week', icon: 'calendar', member: true },
+      // My rides (the trips list) is a bottom tab now; Drive moved here from the tabs.
       { href: '/drive', label: 'Drive', icon: 'wheel', member: true },
-      { href: '/messages', label: 'Messages', icon: 'chat', member: true },
+      { href: '/history', label: 'Ride history', icon: 'clock', member: true },
+      { href: '/settings/role', label: 'My roles', icon: 'car', member: true },
+      { href: '/settings', label: 'Preferences', icon: 'settings' },
+      { href: '/settings/security', label: 'Security', icon: 'lock' },
     ],
   },
   {
     title: 'Help & safety',
     items: [
-      { href: '/safety', label: 'Safety', icon: 'shield', member: true },
+      // One place for safety: privacy, emergency contacts and blocked people (it links to each).
+      { href: '/settings/safety', orgOnly: true, label: 'Safety & privacy', icon: 'shield' },
       { href: '/issues', orgOnly: true, label: 'Report an issue', icon: 'flag' },
       { href: '/feedback', orgOnly: true, label: 'Feedback', icon: 'star' },
       { href: '/surveys', label: 'Surveys', icon: 'clipboard', member: true },
@@ -67,8 +69,6 @@ const GROUPS: { title?: string; items: Item[] }[] = [
   },
   {
     items: [
-      { href: '/account', label: 'My account', icon: 'user' },
-      { href: '/settings', label: 'Settings', icon: 'settings' },
       { href: '/info', label: 'Help and about', icon: 'alert' },
     ],
   },

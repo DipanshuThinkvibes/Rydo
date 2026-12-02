@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import type { LatLng } from '@rydo/shared';
-import { colors, isDark } from '@/lib/theme';
+import { colors } from '@/lib/theme';
 import { initials } from '@/lib/format';
 import { Icon } from './icons';
 import type { MapMarker, RouteMapProps } from './route-map-types';
@@ -32,11 +32,14 @@ export const LIGHT_STYLE = [
   { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
 ];
 
-export function RouteMap({ routes = [], markers = [], dark: darkProp, style, inset, children }: RouteMapProps) {
-  // Follows the app theme unless a screen asks for a dark map (driver screens).
-  const dark = darkProp ?? isDark();
+export function RouteMap({ routes = [], markers = [], style, inset, children, focus }: RouteMapProps) {
+  // Always Google's standard light map, also in dark mode and on driver screens: the dark map scheme draws nothing
+  // (blank or black) on many Android phones in Expo Go and with the older Google Maps renderer. Lines and pins use
+  // their light-map colours so they stay readable.
+  const dark = false;
   const ref = useRef<MapView>(null);
-  const [ready, setReady] = useState(false);
+  const health = useMapHealth();
+  const ready = health.ready;
 
   const points = useMemo(() => [...routes.flatMap((r) => r.path), ...markers.map((m) => m.at)], [routes, markers]);
   // Refit only when the set of points really changes (not on every live-location tick).
@@ -55,7 +58,13 @@ export function RouteMap({ routes = [], markers = [], dark: darkProp, style, ins
     }
     // fitKey stands in for points; see above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, fitKey, inset?.top, inset?.bottom]);
+  }, [ready, fitKey, inset?.top, inset?.bottom, health.mapKey]);
+
+  // "My location": zoom in on the point, like Google Maps does.
+  useEffect(() => {
+    if (!focus || !ref.current) return;
+    ref.current.animateToRegion({ ...toCoord(focus.at), latitudeDelta: 0.006, longitudeDelta: 0.006 }, 450);
+  }, [focus?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ordered = [...routes].sort((a, b) => Number(!!a.active) - Number(!!b.active));
 
@@ -64,13 +73,15 @@ export function RouteMap({ routes = [], markers = [], dark: darkProp, style, ins
       <MapView
         // Google's own light or dark map, matching the app (the default follows the phone's setting).
         // Screens redraw when the theme changes, so the map is always created with the right scheme.
-        userInterfaceStyle={dark ? 'dark' : 'light'}
+        userInterfaceStyle="light"
+        key={health.mapKey}
         ref={ref}
         style={{ flex: 1 }}
         provider={useGoogle ? PROVIDER_GOOGLE : undefined}
-        customMapStyle={useGoogle ? LIGHT_STYLE : undefined}
+        customMapStyle={useGoogle && health.styled ? LIGHT_STYLE : undefined}
         initialRegion={DEFAULT_REGION}
-        onMapReady={() => setReady(true)}
+        onMapReady={health.onMapReady}
+        onMapLoaded={health.onMapLoaded}
         showsUserLocation={false}
         toolbarEnabled={false}
         showsCompass={false}
@@ -94,11 +105,68 @@ export function RouteMap({ routes = [], markers = [], dark: darkProp, style, ins
           <SettledMarker key={m.id} m={m} dark={!!dark} />
         ))}
       </MapView>
+      {health.problem ? <MapProblem problem={health.problem} onRetry={health.retry} /> : null}
       {children ? (
         <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}>
           {children}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * Watches a Google map for phones where it never draws. After 12 seconds without the streets it re-creates the map once
+ * by itself (fixes maps stuck after the screen opened or the network came back), this time without the custom style.
+ * If that also fails it reports which part failed: Google Maps did not start at all (Play services) or it started but
+ * could not download the streets (internet or Google Maps access). "Try again" re-creates it.
+ */
+export function useMapHealth() {
+  const [mapKey, setMapKey] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (loaded) return;
+    setLate(false);
+    const t = setTimeout(() => setLate(true), 12_000);
+    return () => clearTimeout(t);
+  }, [mapKey, loaded]);
+  // One quiet retry before telling the person anything.
+  useEffect(() => {
+    if (late && !loaded && mapKey === 0) {
+      setReady(false);
+      setMapKey(1);
+    }
+  }, [late, loaded, mapKey]);
+  const retry = () => {
+    setReady(false);
+    setLoaded(false);
+    setMapKey((k) => k + 1);
+  };
+  const problem: MapProblemKind | null = useGoogle && late && !loaded && mapKey > 0 ? (ready ? 'tiles' : 'start') : null;
+  return { mapKey, ready, styled: mapKey === 0, problem, retry, onMapReady: () => setReady(true), onMapLoaded: () => setLoaded(true) };
+}
+
+type MapProblemKind = 'start' | 'tiles';
+
+/** Shown over a map that still has not drawn after the automatic retry, with what failed and a Try again button. */
+export function MapProblem({ problem, onRetry }: { problem: MapProblemKind; onRetry: () => void }) {
+  return (
+    <View style={{ position: 'absolute', left: 16, right: 16, top: '20%', padding: 14, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.97)', gap: 6, borderWidth: 1, borderColor: '#D7DCE5' }}>
+      <Text style={{ fontSize: 15, fontWeight: '800', color: '#0B1426' }}>
+        {problem === 'start' ? 'Google Maps could not start on this phone' : 'The map could not download the streets'}
+      </Text>
+      <Text style={{ fontSize: 13, color: '#4A5568', lineHeight: 18 }}>
+        {problem === 'start'
+          ? Platform.OS === 'android'
+            ? 'Update "Google Play services" and "Google Maps" from the Play Store, then open RYDO again. Phones without Google Play services (for example Huawei) cannot show Google maps.'
+            : 'Close and open RYDO again.'
+          : 'Check the internet connection (mobile data or another Wi-Fi). Office Wi-Fi or a VPN can block Google Maps.'}
+      </Text>
+      <Pressable accessibilityRole="button" onPress={onRetry} style={({ pressed }) => ({ alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 16, height: 38, borderRadius: 12, justifyContent: 'center', backgroundColor: '#0B1426', opacity: pressed ? 0.7 : 1 })}>
+        <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>Try again</Text>
+      </Pressable>
     </View>
   );
 }

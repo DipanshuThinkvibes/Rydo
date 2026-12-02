@@ -1,16 +1,24 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { CHAT_EVENT, CHAT_READ_EVENT, chatRoom, type ChatHistoryQuery, type ChatMessageInput } from '@rydo/shared';
+import { CHAT_EVENT, CHAT_READ_EVENT, CHAT_RETENTION_DAYS, chatRoom, type ChatHistoryQuery, type ChatMessageInput } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AppError } from '../common/app-error';
 import type { OrgContext } from '../common/request-context';
 import { REALTIME, type RealtimePublisher } from '../tracking/realtime.gateway';
-import { TripAccessService } from '../tracking/trip-access.service';
+import { chatClosedReason, chatOpen, TripAccessService } from '../tracking/trip-access.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const THREAD_BOOKINGS = ['CONFIRMED', 'BOARDED', 'NO_SHOW', 'COMPLETED'] as const;
+const CLOSED_TEXT = {
+  RIDE_CANCELLED: 'This chat is closed because the ride was cancelled.',
+  NO_SHOW: 'This chat is closed because the rider did not turn up.',
+  EXPIRED: 'This chat is closed because the ride was more than 3 months ago.',
+} as const;
 
-/** Chat between a ride's driver and one confirmed rider. Opens when the seat is confirmed; read-only once the ride is over. */
+/**
+ * Chat between a ride's driver and one confirmed rider. Opens when the seat is confirmed; read-only once the ride is over;
+ * closed for both (409 with the reason) once the seat is cancelled. Messages are kept for 3 months (nightly `retention`).
+ */
 @Injectable()
 export class ChatService {
   constructor(
@@ -23,14 +31,23 @@ export class ChatService {
   /** The rider id in the URL may be "me" for a rider opening their own thread. */
   private async thread(org: OrgContext, rideId: string, riderParam: string) {
     if (riderParam !== 'me' && !UUID.test(riderParam)) throw new AppError('VALIDATION_ERROR', 'Bad rider id.', 400, { riderId: 'Use a rider id or "me"' });
-    const t = await this.access.chatThread(org, rideId, riderParam === 'me' ? org.membershipId : riderParam);
-    if (!t) throw new AppError('NOT_FOUND', 'There is no chat here. Chat opens once a seat is confirmed, between the driver and that rider only.', 404);
+    const riderId = riderParam === 'me' ? org.membershipId : riderParam;
+    const t = await this.access.chatThread(org, rideId, riderId);
+    if (!t) {
+      // The rider cancelled (or the driver cancelled the seat): this ride's chat is closed for both of them, with a clear reason.
+      const cancelled = await this.prisma.booking.findFirst({
+        where: { rideId, riderMembershipId: riderId, status: { in: ['CANCELLED_BY_RIDER', 'CANCELLED_BY_DRIVER'] }, ride: { organizationId: org.organizationId, OR: [{ driverMembershipId: org.membershipId }, ...(riderId === org.membershipId ? [{ id: rideId }] : [])] } },
+        select: { status: true },
+      });
+      if (cancelled) throw new AppError('CONFLICT', cancelled.status === 'CANCELLED_BY_RIDER' ? 'This chat is closed because the seat was cancelled.' : 'This chat is closed because the driver cancelled the seat.', 409);
+      throw new AppError('NOT_FOUND', 'There is no chat here. Chat opens once a seat is confirmed, between the driver and that rider only.', 404);
+    }
     return t;
   }
 
   /** Who I can talk to on this ride, with the last message and unread count. */
   async threads(org: OrgContext, rideId: string) {
-    const ride = await this.prisma.ride.findFirst({ where: { id: rideId, organizationId: org.organizationId }, select: { driverMembershipId: true, status: true } });
+    const ride = await this.prisma.ride.findFirst({ where: { id: rideId, organizationId: org.organizationId }, select: { driverMembershipId: true, status: true, departAt: true } });
     if (!ride) throw new AppError('NOT_FOUND', 'Ride not found.', 404);
     const isDriver = ride.driverMembershipId === org.membershipId;
     const bookings = await this.prisma.booking.findMany({
@@ -56,11 +73,10 @@ export class ChatService {
     ]);
     const name = new Map(people.map((p) => [p.id, p.user.name]));
     const stat = new Map(stats.map((s) => [s.riderMembershipId, s]));
-    const rideLive = ['SCHEDULED', 'FULL', 'IN_PROGRESS'].includes(ride.status);
     return riderIds.map((rid) => {
       const b = bookings.find((x) => x.riderMembershipId === rid)!;
       const blocked = blocks.some((x) => x.blockerId === rid || x.blockedId === rid);
-      const live = rideLive && ['CONFIRMED', 'BOARDED'].includes(b.status);
+      const live = chatOpen(b.status, ride);
       const s = stat.get(rid);
       return {
         riderMembershipId: rid,
@@ -70,6 +86,7 @@ export class ChatService {
         lastMessage: s ? { body: s.lastBody, at: s.lastAt } : null,
         canSend: live && !blocked,
         archived: !live,
+        closedReason: chatClosedReason(b.status, ride),
       };
     });
   }
@@ -90,14 +107,14 @@ export class ChatService {
     if (count) this.realtime.publish(chatRoom(rideId, t.riderMembershipId), CHAT_READ_EVENT, { rideId, riderMembershipId: t.riderMembershipId, byMembershipId: org.membershipId });
     return {
       data: page.reverse().map((m) => ({ id: m.id, body: m.body, mine: m.senderMembershipId === org.membershipId, createdAt: m.createdAt, readAt: m.readAt })),
-      meta: { nextBefore: rows.length > q.limit ? page[0].createdAt.toISOString() : null, canSend: t.canSend, archived: t.archived, blocked: t.blocked, as: t.as },
+      meta: { nextBefore: rows.length > q.limit ? page[0].createdAt.toISOString() : null, canSend: t.canSend, archived: t.archived, blocked: t.blocked, closedReason: t.closedReason, as: t.as },
     };
   }
 
   async send(org: OrgContext, rideId: string, riderParam: string, b: ChatMessageInput) {
     const t = await this.thread(org, rideId, riderParam);
     if (t.blocked) throw new AppError('FORBIDDEN', "You can't message this person.", 403);
-    if (!t.canSend) throw new AppError('CONFLICT', 'This chat is closed because the ride is over or the seat was cancelled.', 409);
+    if (!t.canSend) throw new AppError('CONFLICT', CLOSED_TEXT[t.closedReason ?? 'EXPIRED'], 409);
     const m = await this.prisma.message.create({
       data: { organizationId: org.organizationId, rideId, senderMembershipId: org.membershipId, riderMembershipId: t.riderMembershipId, body: b.body },
     });
@@ -128,14 +145,21 @@ export class ChatService {
     });
   }
 
-  /** Unread messages across live rides (for the badge). Finished rides are archived and not counted. */
+  /** Nightly: chat is kept for 3 months. Deletes every message older than CHAT_RETENTION_DAYS, in all companies. */
+  async retention(days = CHAT_RETENTION_DAYS) {
+    const { count } = await this.prisma.message.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - days * 86_400_000) } } });
+    return count;
+  }
+
+  /** Unread messages in chats that are still open (for the badge): live and completed rides, not cancelled seats or rides. */
   async unread(org: OrgContext) {
     const rows = await this.prisma.$queryRaw<{ rideId: string; riderMembershipId: string; count: number }[]>`
       SELECT m.ride_id AS "rideId", m.rider_membership_id AS "riderMembershipId", count(*)::int AS count
       FROM messages m JOIN rides r ON r.id = m.ride_id
       WHERE m.organization_id = ${org.organizationId}::uuid AND m.read_at IS NULL AND m.sender_membership_id <> ${org.membershipId}::uuid
         AND (r.driver_membership_id = ${org.membershipId}::uuid OR m.rider_membership_id = ${org.membershipId}::uuid)
-        AND r.status IN ('SCHEDULED', 'FULL', 'IN_PROGRESS')
+        AND (r.status IN ('SCHEDULED', 'FULL', 'IN_PROGRESS') OR (r.status = 'COMPLETED' AND r.depart_at > now() - ${CHAT_RETENTION_DAYS}::int * interval '1 day'))
+        AND EXISTS (SELECT 1 FROM bookings b WHERE b.ride_id = m.ride_id AND b.rider_membership_id = m.rider_membership_id AND b.status IN ('CONFIRMED', 'BOARDED', 'COMPLETED'))
       GROUP BY m.ride_id, m.rider_membership_id`;
     return { total: rows.reduce((n, r) => n + r.count, 0), threads: rows };
   }

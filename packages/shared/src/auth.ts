@@ -58,6 +58,8 @@ export const updateMeSchema = z.object({
   gender: z.enum(GENDERS).optional(),
   /** Never shown to other people. null clears it. */
   phone: z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, 'Enter a valid phone number').nullable().optional(),
+  /** An extra number, private like the phone. Can be added, changed or removed (null) any time. */
+  additionalPhone: z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, 'Enter a valid phone number').nullable().optional(),
 });
 export type UpdateMe = z.infer<typeof updateMeSchema>;
 

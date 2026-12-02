@@ -14,15 +14,20 @@ import { Avatar, BackButton, s } from './ui';
 
 /**
  * The web account hub (apps/web/src/components/account-hub.tsx) on the phone: one identity header with the persona,
- * four numbers from /me/highlights, and tabs Profile · Preferences · Security · Safety & privacy · role.
+ * numbers from /me/highlights (not reliability or CO₂). Preferences, Security, Safety & privacy and the role page open from
+ * the Menu with a plain header (no tabs).
  */
 export interface Profile {
   name: string;
   email: string;
   phone: string | null;
+  /** Optional second number added in the profile (private). */
+  additionalPhone?: string | null;
   gender: string;
   photoUrl: string | null;
   department: string | null;
+  /** Employee ID from sign-up (read-only). */
+  employeeId?: string | null;
   roles: string[];
   reliabilityScore: number;
   rating: { average: number | null; count: number; recentComments: { stars: number; comment: string }[] };
@@ -167,6 +172,8 @@ export function AccountFrame({ tab, children }: { tab: AccountTab; children: Rea
   const main = personas[0];
   const persona = main ? PERSONA[main] : null;
   const name = profile?.name ?? me?.user.name ?? me?.user.email ?? '';
+  // Reliability and CO₂ are not shown on the profile.
+  const shownTiles = (tiles ?? []).filter((t) => t.key !== 'reliability' && t.key !== 'co2');
   const roleTab = personas.some((p) => p === 'ORG_ADMIN' || p === 'HR_ADMIN' || p === 'OPS_ADMIN') ? 'Admin tools' : main === 'OWNER' ? 'RYDO owner' : main === 'DRIVER' ? 'Driving' : 'My rides';
   const tabs: { key: AccountTab; href: '/account' | '/settings' | '/settings/security' | '/settings/safety' | '/settings/role'; label: string; icon: IconName; show: boolean }[] = [
     { key: 'profile', href: '/account', label: 'Profile', icon: 'user', show: true },
@@ -185,6 +192,8 @@ export function AccountFrame({ tab, children }: { tab: AccountTab; children: Rea
             keyboardShouldPersistTaps="handled"
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (setRefreshing(true), await loadAll(), setRefreshing(false))} />}
           >
+            {tab === 'profile' ? (
+              <>
             {/* Identity header with the persona colour band and watermark icon */}
             <View style={{ backgroundColor: colors.white, borderBottomWidth: 1, borderBottomColor: colors.line, overflow: 'hidden' }}>
               <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 110, backgroundColor: persona?.band ?? colors.lime, opacity: 0.28 }} />
@@ -205,20 +214,8 @@ export function AccountFrame({ tab, children }: { tab: AccountTab; children: Rea
                     </View>
                   </Pressable>
                   <View style={{ flex: 1, gap: 4, paddingBottom: 4 }}>
+                    {/* Only the name beside the photo; the email and its check are in the Email section. */}
                     <Text accessibilityRole="header" style={{ fontSize: 24, fontWeight: '800', color: colors.ink }} numberOfLines={2}>{name}</Text>
-                    <Text style={s.small} numberOfLines={1}>{me?.user.email}</Text>
-                    {emailState ? (
-                      emailState.verified ? (
-                        <View style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: colors.successBg }}>
-                          <Icon name="check" size={11} color={colors.successText} />
-                          <Text style={{ fontSize: 12, fontWeight: '800', color: colors.successText }}>Verified</Text>
-                        </View>
-                      ) : (
-                        <Pressable accessibilityRole="link" onPress={() => tab !== 'profile' && router.replace('/account')} style={{ alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: colors.warningBg }}>
-                          <Text style={{ fontSize: 12, fontWeight: '800', color: colors.warningText }}>Not verified · verify now ›</Text>
-                        </Pressable>
-                      )
-                    ) : null}
                   </View>
                 </View>
 
@@ -243,9 +240,9 @@ export function AccountFrame({ tab, children }: { tab: AccountTab; children: Rea
                 </View>
                 {persona ? <Text style={s.small}>{persona.blurb}</Text> : null}
 
-                {tiles && tiles.length > 0 ? (
+                {shownTiles.length > 0 ? (
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {tiles.map((t) => (
+                    {shownTiles.map((t) => (
                       <Pressable
                         key={t.key}
                         accessibilityRole={t.href ? 'link' : undefined}
@@ -266,21 +263,15 @@ export function AccountFrame({ tab, children }: { tab: AccountTab; children: Rea
                 ) : null}
               </View>
 
-              {/* Tabs */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, gap: 4 }}>
-                {tabs
-                  .filter((t) => t.show)
-                  .map((t) => {
-                    const on = t.key === tab;
-                    return (
-                      <Pressable key={t.key} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => !on && router.replace(t.href)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12, borderBottomWidth: 3, borderBottomColor: on ? colors.lime : 'transparent' }}>
-                        <Icon name={t.icon} size={16} color={on ? colors.ink : colors.muted} />
-                        <Text style={{ fontWeight: on ? '800' : '600', color: on ? colors.ink : colors.muted }}>{t.label}</Text>
-                      </Pressable>
-                    );
-                  })}
-              </ScrollView>
             </View>
+              </>
+            ) : (
+              // Preferences, Security, Safety & privacy and the role page open from the Menu: a plain page header.
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 20, paddingBottom: 4 }}>
+                <BackButton />
+                <Text accessibilityRole="header" style={[s.h1, { flex: 1 }]}>{tabs.find((t) => t.key === tab)?.label ?? ''}</Text>
+              </View>
+            )}
 
             <View style={{ padding: 16, gap: 14 }}>{children}</View>
           </ScrollView>

@@ -8,7 +8,7 @@ import { colors } from '@/lib/theme';
 export type IconName =
   | 'home' | 'calendar' | 'wheel' | 'shield' | 'bell' | 'search' | 'clock' | 'building' | 'house'
   | 'chat' | 'share' | 'car' | 'lock' | 'back' | 'swap' | 'check' | 'star' | 'send' | 'close'
-  | 'plus' | 'minus' | 'turn' | 'pin' | 'flag' | 'alert' | 'next'
+  | 'plus' | 'minus' | 'turn' | 'pin' | 'flag' | 'alert' | 'next' | 'locate'
   | 'menu' | 'user' | 'users' | 'settings' | 'ticket' | 'clipboard' | 'megaphone' | 'route' | 'globe' | 'badge' | 'layers' | 'sparkle' | 'logout' | 'moon' | 'sun' | 'eye' | 'eyeOff';
 
 const GLYPH: Partial<Record<IconName, string>> = {
@@ -44,6 +44,18 @@ export function Icon({ name, size = 22, color = colors.ink }: { name: IconName; 
   const abs = (s: ViewStyle): ViewStyle => ({ position: 'absolute', ...s });
 
   switch (name) {
+    case 'locate':
+      // "My location" crosshair, like the map apps: a ring with a dot and four short ticks.
+      return (
+        <View style={box}>
+          <View style={abs({ width: 14 * u, height: 14 * u, borderRadius: 7 * u, borderWidth: line, borderColor: color })} />
+          <View style={abs({ width: 6 * u, height: 6 * u, borderRadius: 3 * u, backgroundColor: color })} />
+          <View style={abs({ top: 1.5 * u, width: line, height: 4 * u, backgroundColor: color, borderRadius: 1 })} />
+          <View style={abs({ bottom: 1.5 * u, width: line, height: 4 * u, backgroundColor: color, borderRadius: 1 })} />
+          <View style={abs({ left: 1.5 * u, width: 4 * u, height: line, backgroundColor: color, borderRadius: 1 })} />
+          <View style={abs({ right: 1.5 * u, width: 4 * u, height: line, backgroundColor: color, borderRadius: 1 })} />
+        </View>
+      );
     case 'eye':
     case 'eyeOff':
       return (

@@ -33,5 +33,7 @@ export interface RouteMapProps {
   /** Room kept free of route/markers, e.g. under a bottom sheet or a top banner. */
   inset?: { top?: number; bottom?: number; left?: number; right?: number };
   children?: ReactNode;
+  /** Zoom the map in on this point (street level). Change `key` to do it again, e.g. on each "my location" tap. */
+  focus?: { at: LatLng; key: number } | null;
 }
 

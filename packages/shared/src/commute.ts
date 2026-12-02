@@ -25,6 +25,9 @@ export const commuteDaySchema = z.object({
   toHomeTime: hhmm.nullable().optional(),
   autoBook: z.boolean().default(true),
 });
+/** How far ahead office / WFH / leave days can be planned on the My week calendar. Rides are booked nearer the day. */
+export const COMMUTE_DAYS_AHEAD = 90;
+
 export const commuteUpdateSchema = z.object({ days: z.array(commuteDaySchema).min(1).max(31) });
 export type CommuteUpdate = z.infer<typeof commuteUpdateSchema>;
 

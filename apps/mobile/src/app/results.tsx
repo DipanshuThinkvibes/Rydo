@@ -1,12 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { RideMatch } from '@rydo/shared';
+import type { RideAlternatives, RideMatch, RideSearch } from '@rydo/shared';
 import { colors } from '@/lib/theme';
 import { api, errText } from '@/lib/api';
-import { dayWord, fmtClock, fmtDistance, fmtTime, firstName, shortName, toPath } from '@/lib/format';
-import { draft } from '@/lib/places';
+import { dayLabel, dayWord, fmtClock, fmtDistance, fmtTime, firstName, shortName, toPath } from '@/lib/format';
+import { activeFilters, draft, NO_FILTERS, searchBody, updateDraft } from '@/lib/places';
 import { Icon } from '@/components/icons';
 import { MemberCard } from '@/components/member-card';
 import { RouteMap, type MapMarker } from '@/components/route-map';
@@ -14,8 +14,11 @@ import { Badge, BackButton, Button, Empty, Label, Notice, s, Sheet, Switch } fro
 
 /** Prototype screen 4: matching rides on the map with "why this match". */
 export default function Results() {
-  const search = draft.search;
   const [selected, setSelected] = useState<string | null>(draft.chosen?.rideId ?? null);
+  const [results, setResults] = useState<RideMatch[]>(draft.results);
+  const [search, setSearch] = useState<RideSearch | null>(draft.search);
+  /** Other times that day and the next days, fetched when the search finds little. */
+  const [alt, setAlt] = useState<RideAlternatives | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string }>();
   const [autoAsk, setAutoAsk] = useState(true);
@@ -41,10 +44,45 @@ export default function Results() {
   const shown = useMemo(
     () =>
       // Filters are chosen before searching (Find a ride → Filters); the results already match them.
-      draft.results.filter((m) => !blocked.includes(m.driver.membershipId)),
-    [blocked],
+      results.filter((m) => !blocked.includes(m.driver.membershipId)),
+    [blocked, results],
   );
-  const chosen = shown.find((m) => m.rideId === selected) ?? shown[0];
+  const few = shown.length < 3;
+  useEffect(() => {
+    if (!search || !few) return setAlt(null);
+    let alive = true;
+    api<RideAlternatives>('POST', '/rides/search/alternatives', search).then((a) => alive && setAlt(a), () => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [search, few]);
+  const extra = [...(alt?.sameDay ?? []), ...(alt?.nextDays.flatMap((d) => d.rides) ?? [])].filter((m) => !blocked.includes(m.driver.membershipId));
+  const chosen = [...shown, ...extra].find((m) => m.rideId === selected) ?? shown[0];
+  const filtersOn = activeFilters(draft.value) > 0;
+
+  // Search again here after changing the draft: without filters, or with pickup and drop swapped.
+  const [retrying, setRetrying] = useState<'filters' | 'swap' | null>(null);
+  const searchAgain = async (why: 'filters' | 'swap') => {
+    const d = draft.value;
+    updateDraft(why === 'filters' ? { ...NO_FILTERS } : { pickup: d.drop, drop: d.pickup });
+    const body = searchBody(draft.value);
+    if (!body) return;
+    setRetrying(why);
+    setMsg(undefined);
+    try {
+      const r = await api<RideMatch[]>('POST', '/rides/search', body);
+      draft.search = body;
+      draft.results = r;
+      setSearch(body);
+      setResults(r);
+      setSelected(r[0]?.rideId ?? null);
+    } catch (e) {
+      if (why === 'swap') updateDraft({ pickup: d.pickup, drop: d.drop }); // keep the trip that is on screen
+      setMsg({ tone: 'error', text: errText(e) });
+    } finally {
+      setRetrying(null);
+    }
+  };
   if (!search) return <Redirect href="/plan" />;
 
   const markers: MapMarker[] = [
@@ -89,7 +127,7 @@ export default function Results() {
     <View style={{ flex: 1, backgroundColor: colors.white }}>
       <RouteMap
         style={{ position: 'absolute', left: 0, right: 0, top: 0, height: '46%' }}
-        routes={shown.map((m) => ({ id: m.rideId, path: toPath(m.route), active: m.rideId === chosen?.rideId }))}
+        routes={[...shown, ...(chosen && !shown.includes(chosen) ? [chosen] : [])].map((m) => ({ id: m.rideId, path: toPath(m.route), active: m.rideId === chosen?.rideId }))}
         markers={markers}
         inset={{ top: 60, bottom: 30 }}
       />
@@ -103,12 +141,23 @@ export default function Results() {
           <Text accessibilityRole="header" style={[s.h2, { flex: 1 }]}>{title}</Text>
           <Text style={s.small}>{shown.length} {shown.length === 1 ? 'ride' : 'rides'}</Text>
         </View>
+        {/* The trip searched, with a swap button: the way back in one tap. */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.surface }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={[s.small, { color: colors.ink }]}><Text style={{ fontWeight: '800' }}>From </Text>{search.pickup.label.split(',')[0]}</Text>
+            <Text numberOfLines={1} style={[s.small, { color: colors.ink }]}><Text style={{ fontWeight: '800' }}>To </Text>{search.drop.label.split(',')[0]}</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Swap pickup and drop, and search again" disabled={!!retrying} onPress={() => searchAgain('swap')} hitSlop={6} style={({ pressed }) => ({ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.lineStrong, opacity: pressed || retrying === 'swap' ? 0.5 : 1 })}>
+            <Icon name="swap" size={20} />
+          </Pressable>
+        </View>
 
         <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
           {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
           {shown.length === 0 && (
-            <Empty title="No rides match yet">Try another time or day. Or join the waitlist: when a seat opens on this route, you get it first.</Empty>
+            <Empty title="No rides at your time">{extra.length ? 'Here are other times and days on your route. Or join the waitlist below.' : 'Try another time or day. Or join the waitlist: when a seat opens on this route, you get it first.'}</Empty>
           )}
+          {shown.length === 0 && filtersOn ? <Button small variant="ghost" label="Search again without filters" loading={retrying === 'filters'} onPress={() => searchAgain('filters')} /> : null}
           {shown.map((m, i) => (
             <View key={m.rideId} style={{ gap: 12 }}>
               {i === firstNearby ? (
@@ -118,6 +167,28 @@ export default function Results() {
                 </View>
               ) : null}
             <MatchCard m={m} best={i === 0 && !m.nearby} active={m.rideId === chosen?.rideId} onPress={() => setSelected(m.rideId)} onDriver={() => setCard(m.driver.membershipId)} preferred={fav[m.driver.membershipId] ?? m.preferred} onFav={() => toggleFav(m)} />
+            </View>
+          ))}
+          {alt && alt.sameDay.length ? (
+            <View style={{ gap: 12, paddingTop: 6 }}>
+              <View style={{ gap: 2 }}>
+                <Text style={[s.strong, { fontSize: 17 }]}>Same day, other times</Text>
+                <Text style={s.small}>Rides on your route {/^(today|tomorrow)$/.test(dayWord(search!.date)) ? dayWord(search!.date) : `on ${dayWord(search!.date)}`} that leave earlier or later than you asked.</Text>
+              </View>
+              {alt.sameDay.filter((m) => !blocked.includes(m.driver.membershipId)).map((m) => (
+                <View key={m.rideId}><MatchCard m={m} best={false} active={m.rideId === chosen?.rideId} onPress={() => setSelected(m.rideId)} onDriver={() => setCard(m.driver.membershipId)} preferred={fav[m.driver.membershipId] ?? m.preferred} onFav={() => toggleFav(m)} /></View>
+              ))}
+            </View>
+          ) : null}
+          {alt?.nextDays.map((d) => (
+            <View key={d.date} style={{ gap: 12, paddingTop: 6 }}>
+              <View style={{ gap: 2 }}>
+                <Text style={[s.strong, { fontSize: 17 }]}>{dayLabel(d.date)}, around your time</Text>
+                <Text style={s.small}>The same trip on another day.</Text>
+              </View>
+              {d.rides.filter((m) => !blocked.includes(m.driver.membershipId)).map((m) => (
+                <View key={m.rideId}><MatchCard m={m} best={false} active={m.rideId === chosen?.rideId} onPress={() => setSelected(m.rideId)} onDriver={() => setCard(m.driver.membershipId)} preferred={fav[m.driver.membershipId] ?? m.preferred} onFav={() => toggleFav(m)} /></View>
+              ))}
             </View>
           ))}
           <View style={{ gap: 10, padding: 16, borderRadius: 20, backgroundColor: colors.surface }}>

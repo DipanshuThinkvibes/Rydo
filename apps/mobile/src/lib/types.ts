@@ -124,8 +124,34 @@ export interface ManagedRide {
   durationSeconds: number | null;
   route: string | null;
   vehicle: { make: string; model: string; plateNumber: string };
-  riders: (Person & { bookingId: string; status: string; seats: number; pickupLabel: string; dropLabel: string; pickup: LatLng | null; drop: LatLng | null })[];
-  requests: (Person & { requestId: string; seats: number; pickupLabel: string; dropLabel: string; matchScore: number | null; reasons: string[]; createdAt: string; expiresAt: string; pickup: LatLng | null; drop: LatLng | null })[];
+  riders: (Person & { bookingId: string; membershipId: string; status: string; seats: number; pickupLabel: string; dropLabel: string; pickup: LatLng | null; drop: LatLng | null })[];
+  requests: (Person & { requestId: string; membershipId: string; seats: number; pickupLabel: string; dropLabel: string; matchScore: number | null; reasons: string[]; createdAt: string; expiresAt: string; pickup: LatLng | null; drop: LatLng | null })[];
+}
+
+/** GET /rides/driving/history: a ride I drove or that had riders. */
+export interface DrivenRide {
+  id: string;
+  originLabel: string;
+  destinationLabel: string;
+  departAt: string;
+  status: DrivingRide['status'];
+  seatsTotal: number;
+  seatsBooked: number;
+  distanceMeters: number | null;
+  cancelReason: string | null;
+  ridersCarried: number;
+  bookings: number;
+}
+
+/** GET /me/bookings/history: a past ride I booked as a rider. */
+export interface RiddenBooking {
+  id: string;
+  status: 'CONFIRMED' | 'BOARDED' | 'NO_SHOW' | 'CANCELLED_BY_RIDER' | 'CANCELLED_BY_DRIVER' | 'COMPLETED';
+  seats: number;
+  pickupLabel: string;
+  dropLabel: string;
+  costShareEstimate: number | null;
+  ride: { id: string; departAt: string; status: DrivingRide['status']; from: string; to: string; driverName?: string; ratedDriver: boolean; distanceMeters: number | null; vehicle: { make: string; model: string; color: string; plateNumber: string } };
 }
 
 export interface MyProfile {
@@ -136,6 +162,8 @@ export interface MyProfile {
   photoUrl: string | null;
   emergencyContacts: number;
   department: string | null;
+  /** Employee ID from sign-up (read-only). */
+  employeeId?: string | null;
   reliabilityScore: number;
   rating: { average: number | null; count: number; recentComments?: { stars: number; comment: string; createdAt: string }[] };
   ridesCompleted: { asDriver: number; asRider: number };

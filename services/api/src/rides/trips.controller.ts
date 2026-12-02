@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post } from '@nestjs/common';
-import { cancelSchema, mismatchSchema, rideRequestSchema, rideSearchSchema, type MismatchInput, type RideRequestInput, type RideSearch } from '@rydo/shared';
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { cancelSchema, HISTORY_PAGE, type RideAlternatives, historyQuerySchema, mismatchSchema, rideRequestSchema, rideSearchSchema, type HistoryQuery, type MismatchInput, type RideRequestInput, type RideSearch } from '@rydo/shared';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppError } from '../common/app-error';
@@ -34,6 +34,25 @@ export class TripsController {
     return { data: await this.matching.search(org, body, { nearby: true }) };
   }
 
+  /**
+   * More ideas when a search finds little: rides the same day at any time (not already in the results), and rides on
+   * the next two days around the same time. Same pickup, drop, seats and filters; nearby suggestions included.
+   */
+  @Post('rides/search/alternatives')
+  @HttpCode(200)
+  async alternatives(@Org() org: OrgContext, @Body(new ZodPipe(rideSearchSchema)) body: RideSearch): Promise<{ data: RideAlternatives }> {
+    const direct = await this.matching.search(org, body, { nearby: true });
+    const sameDay = await this.matching.search(org, { ...body, fromTime: '00:00', toTime: '23:59' }, { nearby: true, excludeRideIds: direct.map((m) => m.rideId) });
+    const next = (n: number) => {
+      const d = new Date(`${body.date}T12:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    };
+    const nextDays = await Promise.all([1, 2].map(async (n) => ({ date: next(n), rides: (await this.matching.search(org, { ...body, date: next(n) }, { nearby: true })).slice(0, 5) })));
+    // Best match first (the score already weighs how close each ride is to the wanted time).
+    return { data: { sameDay: sameDay.slice(0, 8), nextDays: nextDays.filter((d) => d.rides.length) } };
+  }
+
   @Post('rides/:id/requests')
   async request(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(rideRequestSchema)) body: RideRequestInput) {
     return { data: await this.booking.request(org, id, body, auth.userId) };
@@ -62,6 +81,36 @@ export class TripsController {
   async cancelRequest(@Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string) {
     await this.booking.cancelRequest(org, id);
     return { data: { id, status: 'CANCELLED' } };
+  }
+
+  /** My past rides as a rider, newest first: finished, cancelled or no-show bookings, and any whose ride left over 12 hours ago. */
+  @Get('me/bookings/history')
+  async myBookingHistory(@Org() org: OrgContext, @Query(new ZodPipe(historyQuerySchema)) q: HistoryQuery) {
+    const rows = await this.prisma.booking.findMany({
+      where: {
+        organizationId: org.organizationId,
+        riderMembershipId: org.membershipId,
+        ride: { departAt: { lt: q.before ? new Date(q.before) : new Date('9999-01-01') } },
+        OR: [{ status: { in: ['COMPLETED', 'NO_SHOW', 'CANCELLED_BY_RIDER', 'CANCELLED_BY_DRIVER'] } }, { ride: { departAt: { lt: new Date(Date.now() - 12 * 3_600_000) } } }],
+      },
+      include: { ride: { include: { vehicle: true } } },
+      orderBy: { ride: { departAt: 'desc' } },
+      take: HISTORY_PAGE,
+    });
+    const drivers = await this.names(rows.map((b) => b.ride.driverMembershipId));
+    const rated = new Set((await this.prisma.rating.findMany({ where: { raterMembershipId: org.membershipId, rideId: { in: rows.map((b) => b.rideId) } }, select: { rideId: true } })).map((r) => r.rideId));
+    return {
+      data: rows.map((b) => ({
+        id: b.id, status: b.status, seats: b.seats, pickupLabel: b.pickupLabel, dropLabel: b.dropLabel,
+        costShareEstimate: b.costShareEst ? Number(b.costShareEst) : null,
+        ride: {
+          id: b.ride.id, departAt: b.ride.departAt, status: b.ride.status, from: b.ride.originLabel, to: b.ride.destinationLabel,
+          driverName: drivers.get(b.ride.driverMembershipId), ratedDriver: rated.has(b.ride.id), distanceMeters: b.ride.distanceMeters,
+          vehicle: { make: b.ride.vehicle.make, model: b.ride.vehicle.model, color: b.ride.vehicle.color, plateNumber: b.ride.vehicle.plateNumber },
+        },
+      })),
+      meta: { nextBefore: rows.length === HISTORY_PAGE ? rows[rows.length - 1].ride.departAt.toISOString() : null },
+    };
   }
 
   @Get('me/bookings')
@@ -131,8 +180,37 @@ export class TripsController {
         seatsTotal: ride.seatsTotal, seatsBooked: ride.seatsBooked, distanceMeters: ride.distanceMeters, durationSeconds: ride.durationSeconds,
         route: line?.route ?? null,
         vehicle: { make: ride.vehicle.make, model: ride.vehicle.model, plateNumber: ride.vehicle.plateNumber },
-        riders: ride.bookings.map((b) => ({ bookingId: b.id, status: b.status, seats: b.seats, pickupLabel: b.pickupLabel, dropLabel: b.dropLabel, pickup: bGeo.get(b.id)?.pickup ?? null, drop: bGeo.get(b.id)?.drop ?? null, ...people.get(b.riderMembershipId) })),
-        requests: ride.requests.map((r) => ({ requestId: r.id, seats: r.seats, pickupLabel: r.pickupLabel, dropLabel: r.dropLabel, matchScore: r.matchScore, reasons: r.matchReasons, createdAt: r.createdAt, expiresAt: r.expiresAt, pickup: rGeo.get(r.id)?.pickup ?? null, drop: rGeo.get(r.id)?.drop ?? null, ...people.get(r.riderMembershipId) })),
+        riders: ride.bookings.map((b) => ({ bookingId: b.id, membershipId: b.riderMembershipId, status: b.status, seats: b.seats, pickupLabel: b.pickupLabel, dropLabel: b.dropLabel, pickup: bGeo.get(b.id)?.pickup ?? null, drop: bGeo.get(b.id)?.drop ?? null, ...people.get(b.riderMembershipId) })),
+        requests: ride.requests.map((r) => ({ requestId: r.id, membershipId: r.riderMembershipId, seats: r.seats, pickupLabel: r.pickupLabel, dropLabel: r.dropLabel, matchScore: r.matchScore, reasons: r.matchReasons, createdAt: r.createdAt, expiresAt: r.expiresAt, pickup: rGeo.get(r.id)?.pickup ?? null, drop: rGeo.get(r.id)?.drop ?? null, ...people.get(r.riderMembershipId) })),
+      },
+    };
+  }
+
+  /**
+   * One seat request on my ride, for the driver's request screen: who is asking (name, photo, team, rating,
+   * reliability, rides taken), where they want to be picked up and dropped, and the ride itself.
+   */
+  @Get('requests/:id')
+  async requestDetails(@Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string) {
+    const r = await this.prisma.rideRequest.findFirst({ where: { id, organizationId: org.organizationId, ride: { driverMembershipId: org.membershipId } }, include: { ride: true } });
+    if (!r) throw new AppError('NOT_FOUND', 'Request not found.', 404);
+    const [people, geo, [line], ridden, member] = await Promise.all([
+      this.people([r.riderMembershipId]),
+      this.points('ride_requests', [r.id]),
+      this.prisma.$queryRaw<{ route: string | null }[]>`SELECT ST_AsEncodedPolyline(ST_Simplify(route_line::geometry, 0.00003)) AS route FROM rides WHERE id = ${r.rideId}::uuid`,
+      this.prisma.booking.count({ where: { riderMembershipId: r.riderMembershipId, status: 'COMPLETED' } }),
+      this.prisma.membership.findUniqueOrThrow({ where: { id: r.riderMembershipId }, select: { createdAt: true } }),
+    ]);
+    const ratingCount = await this.prisma.rating.count({ where: { rateeMembershipId: r.riderMembershipId } });
+    const person = people.get(r.riderMembershipId)!;
+    const expired = r.status === 'PENDING' && r.expiresAt <= new Date();
+    return {
+      data: {
+        id: r.id, status: expired ? 'EXPIRED' : r.status, seats: r.seats, createdAt: r.createdAt, expiresAt: r.expiresAt,
+        matchScore: r.matchScore, reasons: r.matchReasons,
+        pickupLabel: r.pickupLabel, dropLabel: r.dropLabel, pickup: geo.get(r.id)?.pickup ?? null, drop: geo.get(r.id)?.drop ?? null,
+        rider: { membershipId: r.riderMembershipId, ...person, ratingCount, ridesTaken: ridden, memberSince: member.createdAt },
+        ride: { id: r.ride.id, departAt: r.ride.departAt, status: r.ride.status, from: r.ride.originLabel, to: r.ride.destinationLabel, seatsTotal: r.ride.seatsTotal, seatsBooked: r.ride.seatsBooked, route: line?.route ?? null },
       },
     };
   }

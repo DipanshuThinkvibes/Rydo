@@ -63,7 +63,7 @@ const TOOLS: Record<PersonaKey, { heading: string; can: string[]; tools: Tool[] 
     can: ['Offer rides to the office and back', 'Accept or decline requests', 'Chat with riders on your ride', 'Keep your vehicle and documents up to date'],
     tools: [
       { href: '/drive', icon: 'wheel', t: 'Drive', d: 'Offer a ride, manage your car' },
-      { href: '/trips', icon: 'ticket', t: 'My trips', d: 'Upcoming and past' },
+      { href: '/trips', icon: 'ticket', t: 'My rides', d: 'Upcoming, waitlist and history' },
       { href: '/messages', icon: 'chat', t: 'Messages', d: 'Talk to your riders' },
     ],
   },
@@ -73,7 +73,7 @@ const TOOLS: Record<PersonaKey, { heading: string; can: string[]; tools: Tool[] 
     tools: [
       { href: '/plan', icon: 'search', t: 'Find a ride', d: 'Match with colleagues' },
       { href: '/commute', icon: 'calendar', t: 'My week', d: 'Plan your commute' },
-      { href: '/trips', icon: 'ticket', t: 'My trips', d: 'Upcoming and past' },
+      { href: '/trips', icon: 'ticket', t: 'My rides', d: 'Upcoming, waitlist and history' },
       { href: '/messages', icon: 'chat', t: 'Messages', d: 'Talk to your driver' },
     ],
   },

@@ -9,6 +9,7 @@ import { api, errText } from '@/lib/api';
 import { co2Kg, etaSeconds, firstName, fmtKm, fmtTime, fmtWhen, metersBetween, pathLength, progressAlong, shortName, toPath } from '@/lib/format';
 import { openLongStop, useData, useLiveRide, useNow } from '@/lib/hooks';
 import { useCurrentLocation } from '@/lib/location';
+import { LocationPrompt } from '@/components/location-prompt';
 import { confirmSos, shareTrip } from '@/lib/safety';
 import { useSession } from '@/lib/session';
 import type { Booking } from '@/lib/types';
@@ -16,7 +17,7 @@ import { Icon } from '@/components/icons';
 import { MemberCard } from '@/components/member-card';
 import { RouteMap, type MapMarker } from '@/components/route-map';
 import { Stars } from '@/components/stars';
-import { ActionTile, Avatar, BackButton, Badge, Button, Card, Empty, Label, Loading, Notice, PinDigits, Plate, s, Sheet, Stat } from '@/components/ui';
+import { ActionTile, Avatar, BackButton, Badge, Button, Card, Empty, Label, Loading, Notice, PinRow, Plate, s, Sheet, Stat } from '@/components/ui';
 
 /**
  * One booked ride from the rider's side. The screen follows the ride:
@@ -107,6 +108,9 @@ function Pickup({ b, live, location, onChange }: { b: Booking; live: LiveRide | 
           <Text numberOfLines={1} style={{ color: colors.onPanel, fontSize: 15, fontWeight: '800', flex: 1 }}>{banner}</Text>
         </View>
       </SafeAreaView>
+      <View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
+        <LocationPrompt problem={here.problem} onRetry={here.retry} compact />
+      </View>
       <View style={{ flex: 1 }} />
 
       <Sheet style={{ height: '62%', paddingBottom: 0 }}>
@@ -120,14 +124,7 @@ function Pickup({ b, live, location, onChange }: { b: Booking; live: LiveRide | 
           </View>
 
           {b.pin ? (
-            <View style={{ borderRadius: 20, padding: 16, gap: 12, backgroundColor: colors.surface }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Label style={{ color: colors.ink }}>Your ride PIN</Label>
-                <Text style={s.small}>Share only inside the car</Text>
-              </View>
-              <PinDigits pin={b.pin} />
-              <Text style={s.small}>The ride starts only after {first} enters this PIN, so you never get into the wrong car.</Text>
-            </View>
+            <PinRow pin={b.pin} hint={`Tell ${first} only in the car`} />
           ) : null}
 
           <Pressable accessibilityRole="button" accessibilityLabel={`See ${driver}'s profile`} onPress={() => setCard(b.ride.driverMembershipId)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -316,6 +313,8 @@ function Arrived({ b, live, onRated }: { b: Booking; live: LiveRide | null; onRa
             <Stars busy={busy} onRate={rate} />
           </>
         )}
+        {/* Chat stays open after the ride (lost items, thanks, the next trip). */}
+        <Button variant="ghost" label={`Message ${firstName(driver)}`} onPress={() => router.push({ pathname: '/chat/[rideId]/[riderId]', params: { rideId: b.ride.id, riderId: 'me' } })} />
         <Button label="Done" variant={rated ? 'primary' : 'soft'} onPress={() => router.replace('/')} />
         <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/report', params: { rideId: b.ride.id } })} style={{ alignSelf: 'center', padding: 8 }}>
           <Text style={{ color: colors.muted, fontWeight: '700', textDecorationLine: 'underline' }}>Report a problem with this ride</Text>

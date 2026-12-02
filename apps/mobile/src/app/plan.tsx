@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Place, RideMatch, SavedPlace } from '@rydo/shared';
@@ -7,18 +7,20 @@ import { colors } from '@/lib/theme';
 import { api, errText } from '@/lib/api';
 import { dayLabel, fmtClock, fmtDistance, isoDay, metersBetween } from '@/lib/format';
 import { useCurrentLocation } from '@/lib/location';
+import { LocationPrompt } from '@/components/location-prompt';
 import { draft, getOffices, getPlaces, searchBody, updateDraft, type Draft } from '@/lib/places';
 import { useSession } from '@/lib/session';
 import type { Office } from '@/lib/types';
 import { Icon } from '@/components/icons';
-import { buildSaved, PlacePicker, type Saved } from '@/components/place-picker';
+import { buildSaved, type Saved } from '@/components/place-picker';
+import { PlaceInput, PlaceSuggestions } from '@/components/place-search';
 import { FiltersButton, RideFilters } from '@/components/ride-filters';
-import { TimeField } from '@/components/time-field';
-import { BackButton, Button, Chip, ChipRow, Label, Notice, RoundButton, s } from '@/components/ui';
+import { DateTimeField } from '@/components/time-field';
+import { BackButton, Button, Label, Notice, RoundButton, s } from '@/components/ui';
+import { RIDE_DAYS_AHEAD } from '@rydo/shared';
 
-const DAYS = Array.from({ length: 7 }, (_, i) => isoDay(i));
 
-/** Prototype screen 3: pickup, drop, when, seats and preferences. */
+/** Prototype screen 3: pickup, drop, when and filters (one seat per rider). */
 export default function PlanRide() {
   const { features } = useSession();
   const [d, setD] = useState<Draft>(draft.value);
@@ -26,16 +28,24 @@ export default function PlanRide() {
   const [places, setPlaces] = useState<SavedPlace[]>([]);
   const here = useCurrentLocation();
   const current: Place | null = here.coords ? { label: 'Current location', ...here.coords } : null;
-  const [picking, setPicking] = useState<'pickup' | 'drop' | null>(null);
+  // Searching a place happens on this screen: the focused field and its suggestions below it.
+  const [active, setActive] = useState<'pickup' | 'drop' | null>(null);
+  const [query, setQuery] = useState('');
+  const [dropTop, setDropTop] = useState(0); // bottom of the place fields, where the dropdown opens
+  const closeSearch = () => {
+    setActive(null);
+    setQuery('');
+    Keyboard.dismiss();
+  };
   const [busy, setBusy] = useState(false);
   const [filtering, setFiltering] = useState(false);
   const [error, setError] = useState<string>();
-  /** The typed time is a real time (the draft keeps the last good one). */
+  /** A time has been chosen. */
   const [timeOk, setTimeOk] = useState(true);
   const hasTime = !!d.time;
   const nowHHMM = () => new Date().toTimeString().slice(0, 5);
   const timePast = !d.leaveNow && hasTime && d.date === isoDay(0) && d.time < nowHHMM();
-  const timeBad = !d.leaveNow && (!hasTime || !timeOk || timePast);
+  const timeBad = !d.leaveNow && (!d.date || !hasTime || !timeOk || timePast);
 
   useEffect(() => {
     getOffices().then(setOffices, () => undefined);
@@ -56,7 +66,7 @@ export default function PlanRide() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.lat, current?.lng]);
 
-  const when = d.leaveNow ? 'Now' : hasTime ? `${dayLabel(d.date)}, ${fmtClock(d.time)}` : dayLabel(d.date);
+  const when = d.leaveNow ? 'Now' : !d.date ? 'pick a date' : hasTime ? `${dayLabel(d.date)}, ${fmtClock(d.time)}` : dayLabel(d.date);
 
   async function find() {
     const body = searchBody(d);
@@ -76,24 +86,32 @@ export default function PlanRide() {
   }
 
   const field = (which: 'pickup' | 'drop', value: Place | null, placeholder: string) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${which === 'pickup' ? 'Pickup' : 'Drop'}: ${value?.label ?? 'not set'}`}
-      onPress={() => setPicking(which)}
-      style={{ height: 56, borderRadius: 16, justifyContent: 'center', paddingHorizontal: 16, backgroundColor: which === 'pickup' ? colors.surface : colors.white, borderWidth: which === 'drop' ? 2 : 0, borderColor: colors.ink }}
-    >
-      <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '600', color: value ? colors.ink : colors.muted }}>{value?.label ?? placeholder}</Text>
-    </Pressable>
+    <PlaceInput
+      value={value}
+      placeholder={placeholder}
+      active={active === which}
+      query={active === which ? query : ''}
+      accent={which === 'drop' && !active}
+      onFocus={() => {
+        setActive(which);
+        setQuery('');
+      }}
+      onQuery={setQuery}
+      onCancel={closeSearch}
+    />
   );
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.white }}>
+      <View style={{ flex: 1 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 }}>
         <BackButton />
         <Text accessibilityRole="header" style={s.h1}>Plan your ride</Text>
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, gap: 22 }} keyboardShouldPersistTaps="handled">
+      {/* The place fields stay at the top; while one is typed into, the suggestions drop down over the form. */}
+      <View onLayout={(e) => setDropTop(e.nativeEvent.layout.y + e.nativeEvent.layout.height + 6)} style={{ paddingHorizontal: 20, paddingBottom: 14, gap: 14 }}>
+        <LocationPrompt problem={here.problem} onRetry={here.retry} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ alignItems: 'center', width: 16 }}>
             <View style={{ width: 14, height: 14, borderRadius: 7, borderWidth: 3, borderColor: colors.ink }} />
@@ -104,8 +122,11 @@ export default function PlanRide() {
             {field('pickup', d.pickup, 'Pickup: home, a gate or landmark')}
             {field('drop', d.drop, 'Where to?')}
           </View>
-          <RoundButton icon="swap" label="Swap pickup and drop" size={46} onPress={() => set({ pickup: d.drop, drop: d.pickup })} />
+          {!active ? <RoundButton icon="swap" label="Swap pickup and drop" size={46} onPress={() => set({ pickup: d.drop, drop: d.pickup })} /> : null}
         </View>
+      </View>
+
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 120, gap: 22 }} keyboardShouldPersistTaps="handled">
 
         <View style={{ gap: 12 }}>
           <Label>When</Label>
@@ -121,33 +142,24 @@ export default function PlanRide() {
           </View>
           {!d.leaveNow && (
             <>
-              <ChipRow>
-                {DAYS.map((day) => <Chip rect key={day} label={dayLabel(day)} selected={d.date === day} onPress={() => set({ date: day })} />)}
-              </ChipRow>
-              <TimeField
-                label="Leave at"
-                value={d.time || null}
-                onChange={(t) => {
-                  setTimeOk(!!t);
-                  // Cleared field: no time. A half-typed time keeps the last good one until it is fixed.
-                  if (t) set({ time: t });
+              {/* Rides exist up to RIDE_DAYS_AHEAD days ahead, so later days cannot be searched yet. */}
+              <DateTimeField
+                label="Date & time"
+                date={d.date || null}
+                time={d.time || null}
+                min={isoDay(0)}
+                max={isoDay(RIDE_DAYS_AHEAD - 1)}
+                onChange={(date, time) => {
+                  setTimeOk(true);
+                  set({ date: date ?? '', time: time ?? '' });
                 }}
-                error={timeOk && timePast ? 'That time has already passed today. Type a later time or pick another day.' : undefined}
+                error={timePast ? 'That time has already passed today. Choose a later time or another day.' : undefined}
               />
             </>
           )}
         </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Label>Seats</Label>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            {[1, 2, 3].map((n) => (
-              <Pressable key={n} accessibilityRole="button" accessibilityLabel={`${n} seat${n > 1 ? 's' : ''}`} accessibilityState={{ selected: d.seats === n }} onPress={() => set({ seats: n })} style={{ width: 50, height: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: d.seats === n ? colors.inkBg : colors.white, borderWidth: 1.5, borderColor: d.seats === n ? colors.ink : colors.lineStrong }}>
-                <Text style={{ fontSize: 17, fontWeight: '800', color: d.seats === n ? colors.onInk : colors.ink }}>{n}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
+        {/* A rider always books one seat, so there is no seat choice. */}
 
         {/* Vehicle, car type, AC and women-only live behind one Filters button */}
         <FiltersButton d={d} onPress={() => setFiltering(true)} />
@@ -184,20 +196,29 @@ export default function PlanRide() {
         {error ? <Notice tone="error">{error}</Notice> : null}
       </ScrollView>
 
+      {!active ? (
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 30, backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.line }}>
         <Button label={`Find rides · ${when}`} loading={busy} disabled={!d.pickup || !d.drop || timeBad} onPress={find} />
       </View>
+      ) : null}
 
-      <PlacePicker
-        visible={picking !== null}
-        title={picking === 'pickup' ? 'Pickup' : 'Drop'}
-        saved={saved}
-        onClose={() => setPicking(null)}
-        onPick={(p) => {
-          set(picking === 'pickup' ? { pickup: p } : { drop: p });
-          setPicking(null);
-        }}
-      />
+      {active ? (
+        <>
+          {/* Tapping outside the dropdown closes it. */}
+          <Pressable accessibilityLabel="Close place search" onPress={closeSearch} style={{ position: 'absolute', top: dropTop - 6, left: 0, right: 0, bottom: 0, zIndex: 40, backgroundColor: 'rgba(0,0,0,0.12)' }} />
+          <PlaceSuggestions
+            top={dropTop}
+            query={query}
+            saved={saved}
+            title={active === 'pickup' ? 'Pickup' : 'Drop'}
+            onPick={(p) => {
+              set(active === 'pickup' ? { pickup: p } : { drop: p });
+              closeSearch();
+            }}
+          />
+        </>
+      ) : null}
+      </View>
     </SafeAreaView>
   );
 }

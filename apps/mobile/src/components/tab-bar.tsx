@@ -5,18 +5,20 @@ import { colors } from '@/lib/theme';
 import { useSession } from '@/lib/session';
 import { Icon, type IconName } from './icons';
 
-export type Tab = 'home' | 'commute' | 'drive' | 'admin' | 'menu';
+/** 'drive' is not a tab any more (it opens from the Menu); its screen still shows the bar with nothing selected. */
+export type Tab = 'home' | 'commute' | 'trips' | 'drive' | 'admin' | 'menu';
 
-const TABS: { key: Tab; label: string; icon: IconName; href: '/' | '/commute' | '/drive' | '/admin' | '/menu' }[] = [
+const TABS: { key: Tab; label: string; icon: IconName; href: '/' | '/commute' | '/trips' | '/admin' | '/menu' }[] = [
   { key: 'home', label: 'Home', icon: 'home', href: '/' },
   { key: 'commute', label: 'My week', icon: 'calendar', href: '/commute' },
-  { key: 'drive', label: 'Drive', icon: 'wheel', href: '/drive' },
+  { key: 'trips', label: 'My rides', icon: 'ticket', href: '/trips' },
   { key: 'admin', label: 'Admin', icon: 'shield', href: '/admin' },
   { key: 'menu', label: 'Menu', icon: 'menu', href: '/menu' },
 ];
 
 /**
- * Bottom tabs. Employees: Home, My week, Drive, Menu.
+ * Bottom tabs. Employees: Home, My week, My rides, Menu (Drive opens from the Menu and Home's Ride/Drive switch;
+ * Chat from Home's chat button and the Menu).
  * Admin accounts (company, HR, ride desk) never ride or drive: Admin and Menu only.
  */
 export function TabBar({ active, dark }: { active: Tab; dark?: boolean }) {
