@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PublicHero } from "@/components/legal";
 
 export const metadata: Metadata = { title: "For companies" };
 
@@ -14,12 +15,12 @@ const items = [
 
 export default function ForCompanies() {
   return (
-    <div className="mx-auto max-w-5xl px-4 py-14 sm:px-8">
-      <h1 className="text-4xl font-extrabold">RYDO for companies</h1>
-      <p className="mt-3 max-w-2xl text-muted">Give employees a safe, simple way to share the commute, with the controls your HR and operations teams need.</p>
-      <div className="mt-10 grid gap-4 sm:grid-cols-2">
+    <>
+    <PublicHero eyebrow="For companies" title="RYDO for companies" intro="Give employees a safe, simple way to share the commute, with the controls your HR and operations teams need." />
+    <div className="mx-auto max-w-5xl px-4 py-12 sm:px-8">
+      <div className="grid gap-4 sm:grid-cols-2">
         {items.map(([t, d]) => (
-          <div key={t} className="rounded-[22px] border border-line/70 bg-white p-6 shadow-soft">
+          <div key={t} className="rounded-[24px] bg-white p-6 shadow-soft ring-1 ring-line/70 transition-all hover:-translate-y-0.5 hover:shadow-lift">
             <h2 className="text-lg font-extrabold">{t}</h2>
             <p className="mt-2 text-sm text-muted">{d}</p>
           </div>
@@ -32,5 +33,6 @@ export default function ForCompanies() {
         <Link href="/contact" className="mt-5 inline-flex h-12 items-center rounded-full bg-ink px-7 font-extrabold text-white hover:bg-ink-2">Contact us</Link>
       </div>
     </div>
+    </>
   );
 }

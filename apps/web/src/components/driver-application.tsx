@@ -5,10 +5,18 @@ import Link from "next/link";
 import {
   DRIVER_GUIDELINES,
   FUEL_LABEL,
-  FUEL_TYPES,
   LICENSE_ALLOWS,
+  fuelTypesFor,
+  makesFor,
+  modelsFor,
   LICENSE_CLASS_LABEL,
+  INDIAN_STATE_CODES,
   MIN_DRIVER_AGE,
+  PAPER_MAX_YEARS,
+  licenceNumberProblem,
+  paperEndDateProblem,
+  policyNumberProblem,
+  rcNumberProblem,
   VEHICLE_PHOTO_INFO,
   VEHICLE_PHOTO_KINDS,
   ageOn,
@@ -60,6 +68,13 @@ export type Run = <T>(fn: () => Promise<T>, ok?: string) => Promise<T | null>;
 
 const thisYear = new Date().getFullYear();
 const today = () => new Date().toISOString().slice(0, 10);
+const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+/** The furthest end date a paper can have, for the date picker. */
+const yearsAhead = (n: number) => {
+  const d = new Date();
+  d.setUTCFullYear(d.getUTCFullYear() + n);
+  return d.toISOString().slice(0, 10);
+};
 /** Which step fixes which failed check. */
 const STEP_FOR: Record<string, number> = {
   PROFILE_PHOTO: 1, LICENSE_PRESENT: 2, LICENSE_VALID: 2, LICENSE_BACK: 2, LICENSE_CLASS: 2, AGE: 2, EXPERIENCE: 2,
@@ -117,12 +132,39 @@ async function sendDocument(fields: Record<string, string | undefined>, front: F
 }
 const bigFile = (f: File) => (f.size > 5 * 1024 * 1024 ? "Each file must be under 5 MB." : undefined);
 
-/** The vehicle the papers belong to, shown at the top of the RC, insurance and photo screens. */
-function VehicleBanner({ v }: { v: VehicleRow }) {
+/**
+ * The vehicle the paper belongs to, with the same details as the vehicle step, shown at the top of the RC and insurance
+ * screens so the person can check them against the paper. Bikes show no AC; fuel is petrol or electric for them.
+ */
+function VehicleDetails({ v, paper, onEdit }: { v: VehicleRow; paper: "RC" | "insurance policy"; onEdit: () => void }) {
+  const rows: [string, React.ReactNode][] = [
+    ["Type", v.type === "CAR" ? `Car${v.carType ? ` · ${v.carType[0]}${v.carType.slice(1).toLowerCase()}` : ""}` : "Bike"],
+    ["Make", v.make],
+    ["Model", v.model],
+    ["Colour", v.color],
+    ["Number plate", <Plate key="plate" plate={v.plateNumber} />],
+    ["Year made", v.manufactureYear ?? "Not given"],
+    ["Fuel", v.fuelType ? FUEL_LABEL[v.fuelType as keyof typeof FUEL_LABEL] ?? v.fuelType : "Not given"],
+    ...(v.type === "CAR" ? ([["Passenger seats", v.seatCapacity], ["Air conditioning", v.hasAc ? "Yes" : "No"]] as [string, React.ReactNode][]) : []),
+  ];
   return (
-    <Card className="flex items-center gap-3">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-2"><Icon name="car" size={19} /></span>
-      <p className="min-w-0 flex-1 truncate text-sm font-extrabold">{v.color} {v.make} {v.model} · {v.plateNumber}</p>
+    <Card className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-2"><Icon name="car" size={19} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-extrabold">Vehicle details</span>
+          <span className="text-xs text-muted">These must match your {paper}. Wrong? Fix them first.</span>
+        </span>
+        <Button variant="ghost" className="h-9" onClick={onEdit}>Edit vehicle</Button>
+      </div>
+      <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
+        {rows.map(([k, val]) => (
+          <div key={k} className="flex items-baseline justify-between gap-3 rounded-xl bg-surface px-3 py-2">
+            <dt className="text-xs font-bold text-muted">{k}</dt>
+            <dd className="text-right font-extrabold">{val}</dd>
+          </div>
+        ))}
+      </dl>
     </Card>
   );
 }
@@ -137,25 +179,17 @@ function StepHeader({ title, onBack }: { title: string; onBack: () => void }) {
   );
 }
 
-/** "Add your vehicle first." with a button that goes there. */
-function NeedVehicle({ go }: { go: () => void }) {
-  return (
-    <Card className="flex flex-col items-start gap-3">
-      <p className="rounded-2xl bg-surface p-3 text-sm text-muted">Add your vehicle details first.</p>
-      <Button onClick={go}>Add vehicle details</Button>
-    </Card>
-  );
-}
-
 /**
  * A paper with a number, an end date and a photo of the front (and the back, where there is one): RC and insurance.
  * Once uploaded it shows a summary, with "Replace" to send a new one.
  */
-export function PaperCard({ kind, title, hint, vehicleId, doc, numberLabel = "Number", numberPlaceholder, frontLabel = "Front side", frontHint, back = "none", reload, run, busy, onDone }: {
+export function PaperCard({ kind, title, hint, vehicleId, plateNumber, doc, numberLabel = "Number", numberPlaceholder, frontLabel = "Front side", frontHint, back = "none", reload, run, busy, onDone }: {
   kind: "VEHICLE_RC" | "INSURANCE";
   title: string;
   hint?: string;
   vehicleId: string;
+  /** For an RC: the registration number must be this plate. */
+  plateNumber?: string;
   doc?: DocRow;
   numberLabel?: string;
   numberPlaceholder?: string;
@@ -178,8 +212,11 @@ export function PaperCard({ kind, title, hint, vehicleId, doc, numberLabel = "Nu
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr(undefined);
-    if (number.trim().length < 4) return setErr("Enter the number as printed (at least 4 characters).");
-    if (!expiry || expiry <= today()) return setErr("Enter an end date in the future.");
+    // The same rules the server applies, so a wrong number or date is caught before anything is uploaded.
+    const numberProblem = kind === "VEHICLE_RC" ? rcNumberProblem(number, plateNumber) : policyNumberProblem(number);
+    if (numberProblem) return setErr(`${numberProblem}.`);
+    const dateProblem = paperEndDateProblem(kind, expiry);
+    if (dateProblem) return setErr(`${dateProblem}.`);
     if (!front) return setErr(`Add a photo: ${frontLabel.toLowerCase()}.`);
     const big = bigFile(front) ?? (rear ? bigFile(rear) : undefined);
     if (big) return setErr(big);
@@ -204,8 +241,8 @@ export function PaperCard({ kind, title, hint, vehicleId, doc, numberLabel = "Nu
       {doc?.status === "REJECTED" && doc.rejectReason && <p className="text-sm font-semibold text-danger">HR: “{doc.rejectReason}”</p>}
       {showForm && (
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-          <Input id={`${kind}-no`} label={numberLabel} placeholder={numberPlaceholder} value={number} onChange={(e) => setNumber(e.target.value)} />
-          <Input id={`${kind}-exp`} label="Valid till" type="date" min={today()} value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+          <Input id={`${kind}-no`} label={numberLabel} placeholder={numberPlaceholder} autoCapitalize="characters" spellCheck={false} maxLength={30} value={number} onChange={(e) => setNumber(e.target.value.toUpperCase())} />
+          <Input id={`${kind}-exp`} label="Valid till" type="date" min={tomorrow()} max={yearsAhead(PAPER_MAX_YEARS[kind])} value={expiry} onChange={(e) => setExpiry(e.target.value)} />
           <PhotoPicker label={frontLabel} hint={frontHint} file={front} onFile={setFront} allowPdf />
           {back === "optional" && <PhotoPicker label="Back side (smart-card RC)" hint="Skip if your RC is a single page." file={rear} onFile={setRear} allowPdf optional />}
           {hint && <p className="text-xs text-muted">{hint}</p>}
@@ -285,7 +322,9 @@ export function DriverApplication({ initial, onVerified }: { initial: DriverProf
 
   /** Creates the driver profile the first time anything is saved. */
   const ensure = useCallback(async (): Promise<DriverProfile> => p ?? (await api<DriverProfile>("POST", "/driver/profile", {})), [p]);
-  const back = useCallback(() => { setStep(null); }, []);
+  // RC, insurance and photo steps belong to a vehicle: with none yet (or "Edit vehicle"), its form shows on that same screen.
+  const [editVehicle, setEditVehicle] = useState(false);
+  const back = useCallback(() => { setStep(null); setEditVehicle(false); }, []);
 
   const vehicle = p?.vehicles.find((v) => v.isDefault) ?? p?.vehicles[0];
   const withHr = p?.applicationStatus === "WITH_HR" && p.status !== "VERIFIED";
@@ -296,12 +335,39 @@ export function DriverApplication({ initial, onVerified }: { initial: DriverProf
     { n: 1, title: "Profile photo", sub: "So riders know who is picking them up", icon: "user", done: r ? r.photo : me?.user.hasPhoto === true },
     { n: 2, title: "Driving licence", sub: "Both sides, number and expiry", icon: "badge", done: !!r?.license },
     { n: 3, title: "Vehicle details", sub: "Car or bike, number plate, seats", icon: "car", done: !!r?.vehicle },
-    { n: 4, title: "Registration certificate (RC)", sub: vehicle ? "Front and back, number and expiry" : "Add your vehicle first.", icon: "clipboard", done: !!r?.rc },
-    { n: 5, title: "Vehicle insurance", sub: vehicle ? "Policy page, number and expiry" : "Add your vehicle first.", icon: "shield", done: !!r?.insurance },
-    { n: 6, title: "Vehicle photos", sub: vehicle ? "Front, side and inside" : "Add your vehicle first.", icon: "search", done: !!r?.photos },
+    { n: 4, title: "Registration certificate (RC)", sub: vehicle ? "Front and back, number and expiry" : "Your vehicle details, then the RC", icon: "clipboard", done: !!r?.rc },
+    { n: 5, title: "Vehicle insurance", sub: vehicle ? "Policy page, number and expiry" : "Your vehicle details, then the policy", icon: "shield", done: !!r?.insurance },
+    { n: 6, title: "Vehicle photos", sub: vehicle ? "Front, side and inside" : "Your vehicle details, then three photos", icon: "search", done: !!r?.photos },
     { n: 7, title: "Safety and guidelines", sub: "Short read, then agree", icon: "flag", done: !!r?.guidelines },
   ];
   const done = r?.stepsDone ?? 0;
+
+  /** Adds the vehicle, or saves changes to it. Returns the updated profile, or nothing when it failed. */
+  async function saveVehicle(v: object) {
+    const prof = await run(async () => { await ensure(); return vehicle ? api<DriverProfile>("PATCH", `/driver/vehicles/${vehicle.id}`, v) : api<DriverProfile>("POST", "/driver/vehicles", v); }, "Vehicle saved.");
+    if (prof) setP(prof);
+    return prof;
+  }
+
+  /** The vehicle form on the RC, insurance or photos screen itself; once saved, that screen carries on with its own form. */
+  function vehicleFirst(title: string, what: string) {
+    const editing = !!vehicle;
+    return (
+      <div className="flex flex-col gap-4">
+        <StepHeader title={title} onBack={back} />
+        <Card className="flex items-start gap-3 !py-4">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-lime text-ink"><Icon name="car" size={17} /></span>
+          <p className="text-sm">
+            <b className="block">{editing ? "Fix your vehicle details" : `First, the vehicle on your ${what}`}</b>
+            <span className="text-muted">{editing ? `Save, and you are back to your ${what}.` : `Enter it exactly as on the RC. When you save, your ${what} form opens right here.`}</span>
+          </p>
+        </Card>
+        <VehicleStep key={vehicle?.id ?? "new"} p={p} vehicle={vehicle} startEditing busy={busy} onCancel={editing ? () => setEditVehicle(false) : undefined} onSave={async (v) => {
+          if (await saveVehicle(v)) setEditVehicle(false);
+        }} />
+      </div>
+    );
+  }
 
   async function sendToHr() {
     const res = await run(() => api<ApplyResult>("POST", "/driver/application", {}));
@@ -327,10 +393,9 @@ export function DriverApplication({ initial, onVerified }: { initial: DriverProf
           <Card className="!p-2">
             <ul className="divide-y divide-line">
               {rows.map((x) => {
-                const locked = [4, 5, 6].includes(x.n) && !vehicle;
                 return (
                   <li key={x.n}>
-                    <button type="button" onClick={() => { setMsg(undefined); setStep(locked ? 3 : x.n); }} className="flex w-full items-center gap-3 rounded-2xl px-3 py-3.5 text-left transition-colors hover:bg-surface">
+                    <button type="button" onClick={() => { setMsg(undefined); setEditVehicle(false); setStep(x.n); }} className="flex w-full items-center gap-3 rounded-2xl px-3 py-3.5 text-left transition-colors hover:bg-surface">
                       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-2"><Icon name={x.icon} size={19} /></span>
                       <span className="min-w-0 flex-1"><span className="block font-extrabold">{x.title}</span><span className="text-sm text-muted">{x.sub}</span></span>
                       <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-extrabold ${x.done ? "bg-lime text-ink" : "bg-surface-2 text-muted"}`}>{x.done ? "done" : "to do"}</span>
@@ -361,31 +426,30 @@ export function DriverApplication({ initial, onVerified }: { initial: DriverProf
       {step === 1 && <PhotoStep onBack={back} onDone={async () => { await Promise.all([reloadSession(), reload().catch(() => undefined)]); setStep(null); setMsg({ tone: "ok", text: "Profile photo saved." }); }} run={run} busy={busy} />}
       {step === 2 && <LicenceStep p={p} ensure={ensure} busy={busy} run={run} onBack={back} onDone={async () => { await reload(); setStep(null); setMsg({ tone: "ok", text: "Driving licence saved." }); }} />}
       {step === 3 && <VehicleStep p={p} vehicle={vehicle} busy={busy} onBack={back} onSave={async (v) => {
-        const prof = await run(async () => { await ensure(); return vehicle ? api<DriverProfile>("PATCH", `/driver/vehicles/${vehicle.id}`, v) : api<DriverProfile>("POST", "/driver/vehicles", v); }, "Vehicle saved.");
-        if (prof) { setP(prof); setStep(null); }
+        if (await saveVehicle(v)) setStep(null);
       }} />}
-      {step === 4 && (p && vehicle ? (
+      {step === 4 && (p && vehicle && !editVehicle ? (
         <div className="flex flex-col gap-4">
           <StepHeader title="Registration certificate (RC)" onBack={back} />
-          <VehicleBanner v={vehicle} />
-          <PaperCard kind="VEHICLE_RC" title="Registration certificate (RC)" vehicleId={vehicle.id} doc={p.documents.find((d) => d.kind === "VEHICLE_RC" && d.vehicleId === vehicle.id)} numberLabel="Registration number" numberPlaceholder={vehicle.plateNumber.replace(/ /g, "")} frontLabel="Front side" frontHint="Smart-card RC or the paper RC. All corners visible." back="optional" hint={`The registration number must match your plate, ${vehicle.plateNumber}.`} reload={reload} run={run} busy={busy} onDone={() => setStep(null)} />
+          <VehicleDetails v={vehicle} paper="RC" onEdit={() => setEditVehicle(true)} />
+          <PaperCard kind="VEHICLE_RC" title="Registration certificate (RC)" plateNumber={vehicle.plateNumber} vehicleId={vehicle.id} doc={p.documents.find((d) => d.kind === "VEHICLE_RC" && d.vehicleId === vehicle.id)} numberLabel="Registration number" numberPlaceholder={vehicle.plateNumber.replace(/ /g, "")} frontLabel="Front side" frontHint="Smart-card RC or the paper RC. All corners visible." back="optional" hint={`The registration number must match your plate, ${vehicle.plateNumber}.`} reload={reload} run={run} busy={busy} onDone={() => setStep(null)} />
         </div>
-      ) : <NeedVehicle go={() => setStep(3)} />)}
-      {step === 5 && (p && vehicle ? (
+      ) : vehicleFirst("Registration certificate (RC)", "RC"))}
+      {step === 5 && (p && vehicle && !editVehicle ? (
         <div className="flex flex-col gap-4">
           <StepHeader title="Vehicle insurance" onBack={back} />
-          <VehicleBanner v={vehicle} />
+          <VehicleDetails v={vehicle} paper="insurance policy" onEdit={() => setEditVehicle(true)} />
           <PaperCard kind="INSURANCE" title="Vehicle insurance" vehicleId={vehicle.id} doc={p.documents.find((d) => d.kind === "INSURANCE" && d.vehicleId === vehicle.id)} numberLabel="Policy number" numberPlaceholder="OG-25-1234-5678-0000001" frontLabel="Policy page with your vehicle number" frontHint="The page that shows the policy number, vehicle number and dates." hint="HR and RYDO check the policy against your vehicle number and dates." reload={reload} run={run} busy={busy} onDone={() => setStep(null)} />
         </div>
-      ) : <NeedVehicle go={() => setStep(3)} />)}
-      {step === 6 && (p && vehicle ? (
+      ) : vehicleFirst("Vehicle insurance", "insurance policy"))}
+      {step === 6 && (p && vehicle && !editVehicle ? (
         <div className="flex flex-col gap-4">
           <StepHeader title="Vehicle photos" onBack={back} />
           <p className="text-sm text-muted">Three photos of {vehicle.plateNumber} let HR check the vehicle without an inspection visit.</p>
           {VEHICLE_PHOTO_KINDS.map((k) => <VehiclePhotoSlot key={k} kind={k} vehicleId={vehicle.id} doc={p.documents.find((d) => d.kind === k && d.vehicleId === vehicle.id)} reload={reload} run={run} />)}
           <Button variant="ghost" className="h-12" onClick={back}>Back to checklist</Button>
         </div>
-      ) : <NeedVehicle go={() => setStep(3)} />)}
+      ) : vehicleFirst("Vehicle photos", "photos"))}
       {step === 7 && <GuidelinesStep p={p} ensure={ensure} busy={busy} run={run} onBack={back} onDone={async () => { await reload(); setStep(null); setMsg({ tone: "ok", text: "Thanks. Safety guidelines agreed." }); }} />}
     </div>
   );
@@ -472,10 +536,15 @@ function LicenceStep({ p, ensure, busy, run, onBack, onDone }: { p: DriverProfil
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr(undefined);
-    if (number.trim().length < 4) return setErr("Enter your licence number as printed.");
-    if (!expiry || expiry <= today()) return setErr("Enter an end date in the future.");
     if (!dob) return setErr("Enter your date of birth.");
+    if (dob > today()) return setErr("Your date of birth can't be in the future.");
     if (ageOn(dob) < MIN_DRIVER_AGE) return setErr(`You must be at least ${MIN_DRIVER_AGE} to drive.`);
+    if (ageOn(dob) > 80) return setErr("Check your date of birth.");
+    // The same rules the server applies: Indian licence format, a real state code, and an issue year that fits your age.
+    const numberProblem = licenceNumberProblem(number, dob);
+    if (numberProblem) return setErr(`${numberProblem}.`);
+    const dateProblem = paperEndDateProblem("DRIVING_LICENSE", expiry);
+    if (dateProblem) return setErr(`${dateProblem}.`);
     if (!cls) return setErr("Choose what your licence covers.");
     if (!front || !rear) return setErr("Add a photo of both the front and the back of your licence.");
     const big = bigFile(front) ?? bigFile(rear);
@@ -503,8 +572,11 @@ function LicenceStep({ p, ensure, busy, run, onBack, onDone }: { p: DriverProfil
         <Card>
           <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
             <p className="text-xs font-extrabold uppercase tracking-[2px] text-muted">Your licence</p>
-            <Input id="lic-no" label="Licence number" placeholder="KA0120190012345" value={number} onChange={(e) => setNumber(e.target.value.toUpperCase())} />
-            <Input id="lic-exp" label="Valid till" type="date" min={today()} value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+            <div className="flex flex-col gap-1.5">
+              <Input id="lic-no" label="Licence number" placeholder="KA0120190012345" autoCapitalize="characters" spellCheck={false} maxLength={20} value={number} onChange={(e) => setNumber(e.target.value.toUpperCase())} />
+              <p className="text-xs text-muted">15 characters: state, RTO, year of issue, then 7 digits. Spaces and dashes are fine.</p>
+            </div>
+            <Input id="lic-exp" label="Valid till" type="date" min={tomorrow()} max={yearsAhead(PAPER_MAX_YEARS.DRIVING_LICENSE)} value={expiry} onChange={(e) => setExpiry(e.target.value)} />
             <div className="flex flex-col gap-1.5">
               <Input id="lic-dob" label="Your date of birth" type="date" max={today()} value={dob} onChange={(e) => setDob(e.target.value)} />
               <p className="text-xs text-muted">Needed to check the licence. HR sees your age, never your date of birth.</p>
@@ -530,9 +602,12 @@ function LicenceStep({ p, ensure, busy, run, onBack, onDone }: { p: DriverProfil
   );
 }
 
+/** Picklist value for "not in the list: let me type it". */
+const OTHER = "__other";
+
 /** Step 3: the vehicle. */
-export function VehicleStep({ p, vehicle, busy, onSave, onBack, asDefault = true, onCancel }: { p: DriverProfile | null; vehicle?: VehicleRow; busy: boolean; onSave: (v: object) => Promise<void>; onBack?: () => void; asDefault?: boolean; onCancel?: () => void }) {
-  const [editing, setEditing] = useState(!vehicle);
+export function VehicleStep({ p, vehicle, busy, onSave, onBack, asDefault = true, onCancel, startEditing = false }: { p: DriverProfile | null; vehicle?: VehicleRow; busy: boolean; onSave: (v: object) => Promise<void>; onBack?: () => void; asDefault?: boolean; onCancel?: () => void; /** Open straight in the form, even for a saved vehicle. */ startEditing?: boolean }) {
+  const [editing, setEditing] = useState(!vehicle || startEditing);
   const [v, setV] = useState({
     type: (vehicle?.type ?? "CAR") as "CAR" | "BIKE",
     carType: (vehicle?.carType ?? "") as "" | "HATCHBACK" | "SEDAN" | "SUV",
@@ -543,26 +618,52 @@ export function VehicleStep({ p, vehicle, busy, onSave, onBack, asDefault = true
     seatCapacity: vehicle?.seatCapacity ?? 3,
     manufactureYear: vehicle?.manufactureYear ? String(vehicle.manufactureYear) : "",
     fuelType: vehicle?.fuelType ?? "",
-    hasAc: vehicle?.hasAc ?? true,
+    hasAc: vehicle?.type === "BIKE" ? false : vehicle?.hasAc ?? true,
   });
+  // Make and model come from picklists; "Other" opens a text box for a vehicle that is not listed.
+  const startType = vehicle?.type ?? "CAR";
+  const [makeOther, setMakeOther] = useState(!!vehicle?.make && !makesFor(startType).some((m) => m.make === vehicle.make));
+  const [modelOther, setModelOther] = useState(!!vehicle?.model && !modelsFor(startType, vehicle.make).includes(vehicle.model));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const licence = p?.details.licenseClass;
   const classOk = !licence || (LICENSE_ALLOWS[v.type] as readonly string[]).includes(licence);
+  const makes = makesFor(v.type);
+  const models = makeOther ? [] : modelsFor(v.type, v.make);
+  const fuels = fuelTypesFor(v.type);
+
+  /** Car ↔ bike: a bike has no AC, no car type, one seat and only petrol or electric; a make that does not exist for the new type is cleared. */
+  function setType(t: "CAR" | "BIKE") {
+    if (t === v.type) return;
+    const keepMake = makeOther || makesFor(t).some((m) => m.make === v.make);
+    const keepModel = keepMake && (modelOther || modelsFor(t, v.make).includes(v.model));
+    setV({
+      ...v,
+      type: t,
+      carType: t === "BIKE" ? "" : v.carType,
+      hasAc: t === "BIKE" ? false : true,
+      fuelType: (fuelTypesFor(t) as readonly string[]).includes(v.fuelType) ? v.fuelType : "",
+      make: keepMake ? v.make : "",
+      model: keepModel ? v.model : "",
+    });
+    if (!keepModel) setModelOther(false);
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const er: Record<string, string> = {};
-    if (v.make.trim().length < 2) er.make = "Enter the make, like Honda";
-    if (!v.model.trim()) er.model = "Enter the model, like City";
+    if (v.make.trim().length < 2) er.make = makeOther ? "Enter the make, like Honda" : "Choose the make";
+    if (!v.model.trim()) er.model = modelOther || makeOther ? "Enter the model, like City" : "Choose the model";
     if (v.color.trim().length < 3) er.color = "Enter the colour, like White";
+    else if (!/^[A-Za-z][A-Za-z ./-]*$/.test(v.color.trim())) er.color = "Write the colour in letters, like White";
     if (!/^[A-Za-z]{2} ?\d{2} ?[A-Za-z]{1,3} ?\d{4}$/.test(v.plateNumber.trim()) && !/^\d{2} ?BH ?\d{4} ?[A-Za-z]{1,2}$/i.test(v.plateNumber.trim())) er.plate = "Use a plate like KA 01 AB 1234";
+    else if (/^[A-Za-z]/.test(v.plateNumber.trim()) && !(INDIAN_STATE_CODES as readonly string[]).includes(v.plateNumber.trim().slice(0, 2).toUpperCase())) er.plate = "A number plate starts with a state code, like KA, MH or DL";
     const y = v.manufactureYear ? Number(v.manufactureYear) : null;
     if (y !== null && (y < 1990 || y > thisYear + 1)) er.year = `Enter a year from 1990 to ${thisYear + 1}`;
     setErrors(er);
     if (Object.keys(er).length) return;
     void onSave({
       type: v.type, carType: v.type === "CAR" && v.carType ? v.carType : undefined, make: v.make.trim(), model: v.model.trim(), color: v.color.trim(),
-      plateNumber: v.plateNumber.trim(), seatCapacity: v.type === "BIKE" ? 1 : v.seatCapacity, hasAc: v.hasAc, isDefault: vehicle ? vehicle.isDefault : asDefault,
+      plateNumber: v.plateNumber.trim(), seatCapacity: v.type === "BIKE" ? 1 : v.seatCapacity, hasAc: v.type === "CAR" && v.hasAc, isDefault: vehicle ? vehicle.isDefault : asDefault,
       manufactureYear: y ?? undefined, fuelType: v.fuelType || undefined,
     });
   }
@@ -590,7 +691,7 @@ export function VehicleStep({ p, vehicle, busy, onSave, onBack, asDefault = true
         <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
           <p className="text-sm text-muted">Enter the vehicle exactly as on the registration certificate (RC).</p>
           <div className="flex gap-2" role="group" aria-label="Vehicle type">
-            {(["CAR", "BIKE"] as const).map((t) => <button key={t} type="button" aria-pressed={v.type === t} onClick={() => setV({ ...v, type: t })} className={`h-11 rounded-full border-[1.5px] px-6 text-sm font-extrabold ${v.type === t ? "border-ink bg-ink text-white" : "border-line-strong bg-white"}`}>{t === "CAR" ? "Car" : "Bike"}</button>)}
+            {(["CAR", "BIKE"] as const).map((t) => <button key={t} type="button" aria-pressed={v.type === t} onClick={() => setType(t)} className={`h-11 rounded-full border-[1.5px] px-6 text-sm font-extrabold ${v.type === t ? "border-ink bg-ink text-white" : "border-line-strong bg-white"}`}>{t === "CAR" ? "Car" : "Bike"}</button>)}
           </div>
           {v.type === "CAR" && (
             <div className="flex flex-wrap gap-2" role="group" aria-label="Car type">
@@ -599,16 +700,55 @@ export function VehicleStep({ p, vehicle, busy, onSave, onBack, asDefault = true
           )}
           {!classOk && <Notice tone="error">Your licence ({LICENSE_CLASS_LABEL[licence as LicenseClass]}) does not cover a {v.type === "CAR" ? "car" : "bike"}. Change it in the licence step, or pick the other vehicle type.</Notice>}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input id="v-make" label="Make" placeholder="Honda" value={v.make} onChange={(e) => setV({ ...v, make: e.target.value })} error={errors.make} />
-            <Input id="v-model" label="Model" placeholder="City" value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} error={errors.model} />
+            <div className="flex flex-col gap-2">
+              <Select
+                id="v-make"
+                label="Make"
+                value={makeOther ? OTHER : v.make}
+                onChange={(e) => {
+                  const other = e.target.value === OTHER;
+                  setMakeOther(other);
+                  setModelOther(other);
+                  setV({ ...v, make: other ? "" : e.target.value, model: "" });
+                }}
+              >
+                <option value="">Choose the make…</option>
+                {makes.map((m) => <option key={m.make} value={m.make}>{m.make}</option>)}
+                <option value={OTHER}>Other (type it)</option>
+              </Select>
+              {makeOther && <Input id="v-make-other" label="Make (as on the RC)" placeholder={v.type === "BIKE" ? "Hero" : "Honda"} value={v.make} onChange={(e) => setV({ ...v, make: e.target.value })} />}
+              {errors.make && <span className="text-sm font-semibold text-danger">{errors.make}</span>}
+            </div>
+            <div className="flex flex-col gap-2">
+              {!makeOther && (
+                <Select
+                  id="v-model"
+                  label="Model"
+                  disabled={!v.make}
+                  value={modelOther ? OTHER : v.model}
+                  onChange={(e) => {
+                    const other = e.target.value === OTHER;
+                    setModelOther(other);
+                    setV({ ...v, model: other ? "" : e.target.value });
+                  }}
+                >
+                  <option value="">{v.make ? "Choose the model…" : "Choose the make first"}</option>
+                  {models.map((m) => <option key={m} value={m}>{m}</option>)}
+                  <option value={OTHER}>Other (type it)</option>
+                </Select>
+              )}
+              {(makeOther || modelOther) && <Input id="v-model-other" label="Model (as on the RC)" placeholder={v.type === "BIKE" ? "Splendor Plus" : "City"} value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} />}
+              {errors.model && <span className="text-sm font-semibold text-danger">{errors.model}</span>}
+            </div>
             <Input id="v-color" label="Colour" placeholder="White" value={v.color} onChange={(e) => setV({ ...v, color: e.target.value })} error={errors.color} />
             <Input id="v-plate" label="Number plate" placeholder="KA 01 AB 1234" value={v.plateNumber} onChange={(e) => setV({ ...v, plateNumber: e.target.value.toUpperCase() })} error={errors.plate} />
             <Input id="v-year" label="Year made (optional)" inputMode="numeric" placeholder="2021" maxLength={4} value={v.manufactureYear} onChange={(e) => setV({ ...v, manufactureYear: e.target.value.replace(/\D/g, "") })} error={errors.year} />
             <Select id="v-fuel" label="Fuel (optional)" value={v.fuelType} onChange={(e) => setV({ ...v, fuelType: e.target.value })}>
               <option value="">Not set</option>
-              {FUEL_TYPES.map((f) => <option key={f} value={f}>{FUEL_LABEL[f]}</option>)}
+              {fuels.map((f) => <option key={f} value={f}>{FUEL_LABEL[f]}</option>)}
             </Select>
           </div>
+          {v.type === "BIKE" && <p className="-mt-2 text-xs text-muted">Bikes run on petrol or electric.</p>}
           {v.type === "CAR" && (
             <div className="flex flex-col gap-2">
               <p className="text-xs font-extrabold uppercase tracking-[2px] text-muted">Passenger seats</p>
@@ -617,10 +757,10 @@ export function VehicleStep({ p, vehicle, busy, onSave, onBack, asDefault = true
               </div>
             </div>
           )}
-          <Toggle label="Air conditioning" checked={v.hasAc} onChange={(x) => setV({ ...v, hasAc: x })} />
+          {v.type === "CAR" && <Toggle label="Air conditioning" checked={v.hasAc} onChange={(x) => setV({ ...v, hasAc: x })} />}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" loading={busy} disabled={!classOk} className="h-12 flex-1">Save vehicle</Button>
-            {vehicle ? <Button type="button" variant="ghost" className="h-12" onClick={() => setEditing(false)}>Cancel</Button> : onCancel ? <Button type="button" variant="ghost" className="h-12" onClick={onCancel}>Cancel</Button> : null}
+            {onCancel ? <Button type="button" variant="ghost" className="h-12" onClick={onCancel}>Cancel</Button> : vehicle ? <Button type="button" variant="ghost" className="h-12" onClick={() => setEditing(false)}>Cancel</Button> : null}
           </div>
         </form>
       </Card>
@@ -680,7 +820,7 @@ function WithHr({ p, vehicle, reload, run, msg, busy }: { p: DriverProfile; vehi
         <p className="text-sm text-muted">{asked ? "Upload the papers below again. We check your vehicle again and HR looks at them." : "You do not need to do anything. We will email you when HR decides. You can still renew a paper if you need to."}</p>
       </Card>
       {vehicle && rejected.filter((d) => d.kind === "VEHICLE_RC" || d.kind === "INSURANCE").map((d) => (
-        <PaperCard key={d.id} kind={d.kind as "VEHICLE_RC" | "INSURANCE"} title={d.kind === "VEHICLE_RC" ? "Registration certificate (RC)" : "Vehicle insurance"} hint="HR asked for a new copy." vehicleId={vehicle.id} doc={d} back={d.kind === "VEHICLE_RC" ? "optional" : "none"} reload={reload} run={run} busy={busy} />
+        <PaperCard key={d.id} plateNumber={vehicle.plateNumber} kind={d.kind as "VEHICLE_RC" | "INSURANCE"} title={d.kind === "VEHICLE_RC" ? "Registration certificate (RC)" : "Vehicle insurance"} hint="HR asked for a new copy." vehicleId={vehicle.id} doc={d} back={d.kind === "VEHICLE_RC" ? "optional" : "none"} reload={reload} run={run} busy={busy} />
       ))}
       {vehicle?.checkResults && (
         <Card className="flex flex-col gap-3">

@@ -6,7 +6,7 @@ import { COMPANY_SIZES } from "@rydo/shared";
 import { api, RequestError } from "@/lib/api";
 import { Button, Input, Notice, Select, Textarea } from "@/components/ui";
 
-const blank = { companyName: "", contactName: "", workEmail: "", phone: "", companySize: "", city: "", message: "", website: "", consent: false };
+const blank = { companyName: "", contactName: "", contactDesignation: "", workEmail: "", phone: "", companySize: "", city: "", message: "", website: "", consent: false };
 
 /** "Contact us": a company asks RYDO to be set up. Goes straight to the RYDO team's onboarding inbox. */
 export function ContactForm() {
@@ -50,6 +50,7 @@ export function ContactForm() {
       <div className="grid gap-4 sm:grid-cols-2">
         <Input id="companyName" label="Company name" required autoComplete="organization" value={f.companyName} onChange={set("companyName")} error={fields.companyName} />
         <Input id="contactName" label="Your name" required autoComplete="name" value={f.contactName} onChange={set("contactName")} error={fields.contactName} />
+        <Input id="contactDesignation" label="Your designation" required autoComplete="organization-title" placeholder="HR Manager" value={f.contactDesignation} onChange={set("contactDesignation")} error={fields.contactDesignation} />
         <Input id="workEmail" label="Work email" type="email" required autoComplete="email" placeholder="you@company.com" value={f.workEmail} onChange={set("workEmail")} error={fields.workEmail} />
         <Input id="phone" label="Phone (optional)" type="tel" autoComplete="tel" placeholder="+91 98765 43210" value={f.phone} onChange={set("phone")} error={fields.phone} />
         <Select id="companySize" label="Company size" required value={f.companySize} onChange={set("companySize")}>
@@ -70,7 +71,7 @@ export function ContactForm() {
       </label>
       {fields.consent && <p className="-mt-2 text-sm font-semibold text-danger">{fields.consent}</p>}
       {error && <Notice tone="error">{error}</Notice>}
-      <Button type="submit" loading={busy} className="h-12 self-start px-8">Request onboarding</Button>
+      <Button type="submit" loading={busy} className="h-12 self-start px-8">Contact us</Button>
     </form>
   );
 }

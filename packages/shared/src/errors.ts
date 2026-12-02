@@ -27,6 +27,10 @@ export const ERROR_CODES = [
   'PIN_WRONG',
   'TOO_EARLY',
   'RIDE_NOT_LIVE',
+  'CALENDAR_UNAVAILABLE',
+  'CALENDAR_NOT_CONNECTED',
+  'CALENDAR_STATE_INVALID',
+  'CALENDAR_DENIED',
   'INTERNAL',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

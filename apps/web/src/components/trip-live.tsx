@@ -351,6 +351,20 @@ export function RiderLive({ rideId, onRated, state }: { rideId: string; onRated?
               ? "You've arrived."
               : "";
 
+  const shareToContacts = async () => {
+    setBusy("contacts");
+    try {
+      const contacts = await api<{ id: string }[]>("GET", "/me/emergency-contacts");
+      if (!contacts.length) return setMsg({ tone: "error", text: "Add emergency contacts in My account, Edit profile, first." });
+      const r = await api<{ sentTo: { name: string }[]; skippedNoEmail: { name: string }[] }>("POST", `/rides/${rideId}/share/contacts`, { contactIds: contacts.map((c) => c.id) });
+      setMsg({ tone: r.sentTo.length ? "ok" : "error", text: r.sentTo.length ? `Live trip link emailed to ${r.sentTo.map((c) => c.name).join(", ")}.` : "None of your contacts has an email. Add one in My account." });
+    } catch (e) {
+      setMsg({ tone: "error", text: errText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const doShare = async () => {
     setBusy("share");
     try {
@@ -378,10 +392,11 @@ export function RiderLive({ rideId, onRated, state }: { rideId: string; onRated?
           <Button variant="ghost" className="h-9" loading={busy === "ok"} onClick={() => (setBusy("ok"), api("POST", `/rides/${rideId}/ok`).then(reload).finally(() => setBusy(null)))}>I&apos;m OK</Button>
         </div>
       )}
-      {st !== "COMPLETED" && st !== "CANCELLED" && (
+      {st === "IN_PROGRESS" && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="lime" className="h-10" loading={busy === "share"} onClick={doShare}><Icon name="route" size={16} /> Share live trip</Button>
-          {st === "IN_PROGRESS" && <SosButton rideId={rideId} onDone={setMsg} />}
+          <Button variant="lime" className="h-10" loading={busy === "share"} onClick={doShare}><Icon name="route" size={16} /> Share trip link</Button>
+          <Button variant="ghost" className="h-10 border-white/25 text-white hover:border-white" loading={busy === "contacts"} onClick={shareToContacts}><Icon name="phone" size={16} /> Send to my emergency contacts</Button>
+          <SosButton rideId={rideId} onDone={setMsg} />
         </div>
       )}
       {share && <code className="truncate rounded-lg bg-white/10 px-2 py-1 text-xs">{share}</code>}
@@ -400,6 +415,37 @@ export function RiderLive({ rideId, onRated, state }: { rideId: string; onRated?
           />
         </div>
       )}
+      {st === "COMPLETED" && me?.status === "COMPLETED" && <RideFeedback />}
     </div>
+  );
+}
+
+/** After a ride: a few words about RYDO itself (goes to the company's feedback inbox). */
+export function RideFeedback() {
+  const [text, setText] = useState("");
+  const [state, setState] = useState<"idle" | "busy" | "sent">("idle");
+  const [err, setErr] = useState<string>();
+  if (state === "sent") return <p className="rounded-xl bg-white/10 p-3 text-sm font-bold">Thanks for your feedback.</p>;
+  return (
+    <form
+      className="flex flex-col gap-2 rounded-xl bg-white p-3 text-ink"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setState("busy");
+        setErr(undefined);
+        try {
+          await api("POST", "/me/feedback", { category: "GENERAL", comment: text.trim() });
+          setState("sent");
+        } catch (x) {
+          setErr(errText(x));
+          setState("idle");
+        }
+      }}
+    >
+      <label htmlFor="ride-fb" className="text-sm font-extrabold">How was RYDO on this ride?</label>
+      <textarea id="ride-fb" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Anything we could do better" className="rounded-xl border-[1.5px] border-line-strong p-2 text-sm font-semibold outline-none focus:border-ink" />
+      {err && <span className="text-xs font-semibold text-danger">{err}</span>}
+      <Button type="submit" className="h-9 self-start" loading={state === "busy"} disabled={text.trim().length < 3}>Send feedback</Button>
+    </form>
   );
 }

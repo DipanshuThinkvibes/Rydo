@@ -13,6 +13,16 @@ export type DriverProfileInput = z.infer<typeof driverProfileSchema>;
 
 export const FUEL_TYPES = ['PETROL', 'DIESEL', 'CNG', 'ELECTRIC', 'HYBRID'] as const;
 export const FUEL_LABEL: Record<(typeof FUEL_TYPES)[number], string> = { PETROL: 'Petrol', DIESEL: 'Diesel', CNG: 'CNG', ELECTRIC: 'Electric', HYBRID: 'Hybrid' };
+/** Bikes run on petrol or electric only (and never have AC). */
+export const BIKE_FUEL_TYPES = ['PETROL', 'ELECTRIC'] as const;
+/** The fuels to offer for a vehicle type. */
+export const fuelTypesFor = (type: 'CAR' | 'BIKE') => (type === 'BIKE' ? BIKE_FUEL_TYPES : FUEL_TYPES);
+
+/** Indian state and union-territory codes that start a licence number or a number plate (old and new codes). */
+export const INDIAN_STATE_CODES = [
+  'AN', 'AP', 'AR', 'AS', 'BR', 'CG', 'CH', 'DD', 'DL', 'DN', 'GA', 'GJ', 'HP', 'HR', 'JH', 'JK', 'KA', 'KL', 'LA', 'LD', 'MH', 'ML', 'MN', 'MP',
+  'MZ', 'NL', 'OD', 'OR', 'PB', 'PY', 'RJ', 'SK', 'TN', 'TR', 'TS', 'UK', 'UA', 'UP', 'WB',
+] as const;
 
 /** Indian plates like "KA 01 AB 1234": stored upper-case with single spaces. */
 const plate = z
@@ -20,7 +30,12 @@ const plate = z
   .trim()
   .toUpperCase()
   .transform((s) => s.replace(/\s+/g, ' '))
-  .pipe(z.string().regex(/^[A-Z]{2} ?\d{1,2} ?[A-Z]{0,3} ?\d{1,4}$/, 'Enter a plate like KA 01 AB 1234'));
+  .pipe(
+    z
+      .string()
+      .regex(/^[A-Z]{2} ?\d{1,2} ?[A-Z]{0,3} ?\d{1,4}$/, 'Enter a plate like KA 01 AB 1234')
+      .refine((s) => (INDIAN_STATE_CODES as readonly string[]).includes(s.slice(0, 2)), 'A number plate starts with a state code, like KA, MH or DL'),
+  );
 
 export const vehicleSchema = z
   .object({
@@ -29,7 +44,7 @@ export const vehicleSchema = z
     carType: z.enum(['HATCHBACK', 'SEDAN', 'SUV']).optional(),
     make: z.string().trim().min(2).max(40),
     model: z.string().trim().min(1).max(40),
-    color: z.string().trim().min(3).max(30),
+    color: z.string().trim().min(3).max(30).regex(/^[A-Za-z][A-Za-z ./-]*$/, 'Write the colour in letters, like White'),
     plateNumber: plate,
     seatCapacity: z.number().int().min(1).max(6),
     hasAc: z.boolean().default(true),
@@ -39,7 +54,10 @@ export const vehicleSchema = z
     fuelType: z.enum(FUEL_TYPES).optional(),
   })
   .refine((v) => v.type === 'CAR' || v.seatCapacity === 1, { message: 'A bike carries one passenger', path: ['seatCapacity'] })
-  .refine((v) => v.type === 'CAR' || !v.carType, { message: 'Only cars have a car type', path: ['carType'] });
+  .refine((v) => v.type === 'CAR' || !v.carType, { message: 'Only cars have a car type', path: ['carType'] })
+  .refine((v) => v.type === 'CAR' || !v.fuelType || (BIKE_FUEL_TYPES as readonly string[]).includes(v.fuelType), { message: 'A bike runs on petrol or electric', path: ['fuelType'] })
+  // A bike has no air conditioning, whatever an older app sends.
+  .transform((v) => (v.type === 'BIKE' ? { ...v, hasAc: false } : v));
 export type VehicleInput = z.infer<typeof vehicleSchema>;
 
 /** Papers with a number and an end date, and the three photos that let HR check a vehicle without a visit. */
@@ -53,23 +71,81 @@ export const VEHICLE_PHOTO_INFO: Record<(typeof VEHICLE_PHOTO_KINDS)[number], { 
 export const DOCUMENT_KINDS = [...PAPER_KINDS, ...VEHICLE_PHOTO_KINDS] as const;
 export type DocumentKindName = (typeof DOCUMENT_KINDS)[number];
 
+/** Upper case, without spaces or dashes: "ka-01 2019 0012345" → "KA0120190012345". */
+export const compactNumber = (s: string) => s.toUpperCase().replace(/[\s-]/g, '');
+
+/**
+ * Indian driving licence number: state code (2 letters), RTO (2 digits), year of issue (4 digits), serial (7 digits),
+ * e.g. KA0120190012345. With a date of birth, the year of issue must be at least 16 years after it.
+ * Returns what is wrong, or null when it looks right.
+ */
+export function licenceNumberProblem(raw: string, dateOfBirth?: string | null, now: Date = new Date()): string | null {
+  const s = compactNumber(raw);
+  if (!/^[A-Z]{2}\d{13}$/.test(s)) return 'Enter the 15-character licence number, like KA0120190012345';
+  if (!(INDIAN_STATE_CODES as readonly string[]).includes(s.slice(0, 2))) return 'The licence number must start with a state code, like KA, MH or DL';
+  const year = Number(s.slice(4, 8));
+  if (year < 1960 || year > now.getFullYear()) return 'The year in the licence number (characters 5 to 8) is not possible';
+  if (dateOfBirth && year < new Date(dateOfBirth).getFullYear() + 16) return 'The licence year is before you were old enough to hold one. Check the number and your date of birth';
+  return null;
+}
+
+/** RC registration number: the number plate itself, e.g. KA01AB1234 (or the BH series, 21BH1234AA). */
+export function rcNumberProblem(raw: string, plateNumber?: string | null): string | null {
+  const s = compactNumber(raw);
+  if (!/^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{1,4}$/.test(s) && !/^\d{2}BH\d{4}[A-Z]{1,2}$/.test(s)) return 'Enter the registration number as on the RC, like KA01AB1234';
+  if (plateNumber && s !== compactNumber(plateNumber)) return `The registration number must be your number plate, ${plateNumber}. Fix the plate in Vehicle details if it is wrong`;
+  return null;
+}
+
+/** Insurance policy number: 8 to 30 letters, digits, / or -, with at least 4 digits. */
+export function policyNumberProblem(raw: string): string | null {
+  const s = raw.trim().toUpperCase().replace(/\s+/g, '');
+  if (!/^[A-Z0-9][A-Z0-9/-]{7,29}$/.test(s)) return 'Enter the policy number as printed: 8 to 30 letters, digits, / or -';
+  if ((s.match(/\d/g) ?? []).length < 4) return 'A policy number has at least 4 digits. Check it on your policy';
+  return null;
+}
+
+/** How far ahead each paper's end date can be: licence 20 years, RC 15 years, insurance 5 years. */
+export const PAPER_MAX_YEARS: Record<(typeof PAPER_KINDS)[number], number> = { DRIVING_LICENSE: 20, VEHICLE_RC: 15, INSURANCE: 5 };
+
+/** A real calendar date (YYYY-MM-DD), after today and not further ahead than the paper allows. */
+export function paperEndDateProblem(kind: (typeof PAPER_KINDS)[number], d: string, now: Date = new Date()): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'Enter the end date';
+  const t = new Date(`${d}T00:00:00Z`);
+  if (Number.isNaN(t.getTime()) || t.toISOString().slice(0, 10) !== d) return 'That date does not exist';
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  if (t <= today) return 'This paper has already ended. Upload a valid one';
+  const max = new Date(today);
+  max.setUTCFullYear(max.getUTCFullYear() + PAPER_MAX_YEARS[kind]);
+  if (t > max) return `Check the end date: a ${kind === 'DRIVING_LICENSE' ? 'licence' : kind === 'VEHICLE_RC' ? 'registration' : 'policy'} is valid at most ${PAPER_MAX_YEARS[kind]} years`;
+  return null;
+}
+
 /** Form fields sent with a document photo (multipart). Papers need a number and an end date; vehicle photos need neither. */
 export const documentMetaSchema = z
   .object({
     kind: z.enum(DOCUMENT_KINDS),
     number: z.string().trim().min(4).max(40).optional(),
-    expiresAt: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
-      .refine((d) => new Date(d) > new Date(), 'This document has already expired')
-      .optional(),
+    expiresAt: z.string().optional(),
     vehicleId: z.string().uuid().optional(),
   })
   .superRefine((v, ctx) => {
-    if ((PAPER_KINDS as readonly string[]).includes(v.kind)) {
-      if (!v.number) ctx.addIssue({ code: 'custom', path: ['number'], message: 'Enter the number as printed (at least 4 characters)' });
-      if (!v.expiresAt) ctx.addIssue({ code: 'custom', path: ['expiresAt'], message: 'Enter the end date' });
+    if (!(PAPER_KINDS as readonly string[]).includes(v.kind)) return;
+    const kind = v.kind as (typeof PAPER_KINDS)[number];
+    if (!v.number) ctx.addIssue({ code: 'custom', path: ['number'], message: 'Enter the number as printed' });
+    else {
+      const problem = kind === 'DRIVING_LICENSE' ? licenceNumberProblem(v.number) : kind === 'VEHICLE_RC' ? rcNumberProblem(v.number) : policyNumberProblem(v.number);
+      if (problem) ctx.addIssue({ code: 'custom', path: ['number'], message: problem });
     }
+    const dateProblem = v.expiresAt ? paperEndDateProblem(kind, v.expiresAt) : 'Enter the end date';
+    if (dateProblem) ctx.addIssue({ code: 'custom', path: ['expiresAt'], message: dateProblem });
+  })
+  // Numbers are kept the way they are compared: licence and RC without spaces or dashes, policy without spaces.
+  .transform((v) => {
+    if (!v.number) return v;
+    if (v.kind === 'DRIVING_LICENSE' || v.kind === 'VEHICLE_RC') return { ...v, number: compactNumber(v.number) };
+    if (v.kind === 'INSURANCE') return { ...v, number: v.number.toUpperCase().replace(/\s+/g, '') };
+    return v;
   });
 export type DocumentMeta = z.infer<typeof documentMetaSchema>;
 

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { LatLng } from "@rydo/shared";
+import type { CalendarView, LatLng } from "@rydo/shared";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fmtIn, fmtTime, fmtWhen } from "@/lib/format";
@@ -40,7 +40,172 @@ interface Req {
   ride: { id: string; departAt: string; from: string; to: string; driverName: string; driverPhotoUrl?: string | null; plateNumber: string; vehicleVerified?: boolean };
 }
 
+interface DrivingRide {
+  id: string;
+  direction: string;
+  originLabel: string;
+  destinationLabel: string;
+  departAt: string;
+  seatsTotal: number;
+  seatsBooked: number;
+  status: string;
+  pendingRequests: number;
+  route: string | null;
+  durationSeconds?: number | null;
+}
+
+type Mode = "ride" | "drive";
+
+/** A ride as an event, for Google Calendar's own "new event" page. Never the PIN. */
+interface QuickEvent {
+  title: string;
+  start: string;
+  durationSeconds?: number | null;
+  location: string;
+  details: string;
+}
+
+/** Google Calendar's page for a new event, filled in. Works without connecting: the person checks it and presses Save. */
+function googleEventUrl(e: QuickEvent) {
+  const start = new Date(e.start);
+  const end = new Date(start.getTime() + (e.durationSeconds ? e.durationSeconds * 1000 : 45 * 60_000));
+  const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const q = new URLSearchParams({ action: "TEMPLATE", text: e.title, dates: `${stamp(start)}/${stamp(end)}`, location: e.location, details: e.details });
+  return `https://calendar.google.com/calendar/render?${q}`;
+}
+
+/** A trip still on the road is never over; one that is finished or cancelled always is. */
+const OVER_GRACE_MS = 30 * 60_000;
+const DEFAULT_TRIP_MS = 45 * 60_000;
+/**
+ * Over by the clock: its expected end (departure + drive time, or 45 minutes when unknown) passed more than 30 minutes ago
+ * and the driver is not driving it right now. My trips moves it out of Booked/Driving into Recent with an "over" badge.
+ */
+function tripIsOver(departAt: string, rideStatus: string, now: number, durationSeconds?: number | null) {
+  if (rideStatus === "IN_PROGRESS") return false;
+  if (rideStatus === "COMPLETED" || rideStatus === "CANCELLED") return true;
+  return new Date(departAt).getTime() + (durationSeconds ? durationSeconds * 1000 : DEFAULT_TRIP_MS) + OVER_GRACE_MS < now;
+}
+
+/** This site's address, for links inside calendar events (empty while rendering on the server). */
+const webOrigin = () => (typeof window === "undefined" ? "" : window.location.origin);
+
 const reqLabel = { PENDING: "waiting for driver", ACCEPTED: "accepted", DECLINED: "declined", EXPIRED: "no answer", CANCELLED: "cancelled" };
+const rideStatusLabel: Record<string, string> = { SCHEDULED: "scheduled", FULL: "full", IN_PROGRESS: "on the road", COMPLETED: "completed" };
+
+/**
+ * The ride's place in the person's Google Calendar. Connected: a switch, or a nudge to choose when it clashes.
+ * Not connected: "Add to Google Calendar" opens Google with the ride filled in (no sync: a later change is not followed).
+ */
+function CalendarChip({ cal, rideId, busy, onToggle, quick }: { cal: CalendarView | null; rideId: string; busy: boolean; onToggle: (rideId: string, included: boolean) => void; quick: QuickEvent }) {
+  const base = "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-extrabold transition-colors";
+  const r = cal?.connected ? cal.rides.find((x) => x.rideId === rideId) : undefined;
+  if (!r) {
+    return (
+      <a
+        href={googleEventUrl(quick)}
+        target="_blank"
+        rel="noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        title="Opens Google Calendar with this ride filled in. Press Save there."
+        className={`${base} bg-surface-2 text-ink hover:bg-line`}
+      >
+        <Icon name="calendar" size={13} /> Add to Google Calendar
+      </a>
+    );
+  }
+  if (r.state === "CLASH") {
+    return (
+      <Link href="/settings/calendar" onClick={(e) => e.stopPropagation()} className={`${base} bg-[#FFEDD5] text-[#9A3412] hover:bg-[#FED7AA]`}>
+        <Icon name="alert" size={13} /> Calendar clash: choose
+      </Link>
+    );
+  }
+  const on = r.included && r.state !== "EVENT_FIRST";
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      disabled={busy}
+      title={on ? "Take this ride out of your Google Calendar" : "Put this ride in your Google Calendar"}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle(rideId, !on);
+      }}
+      className={`${base} disabled:opacity-60 ${on ? "bg-ink text-lime hover:bg-ink/90" : "bg-surface-2 text-muted hover:text-ink"}`}
+    >
+      <Icon name={on ? "check" : "calendar"} size={13} /> {on ? "In calendar" : "Add to calendar"}
+    </button>
+  );
+}
+
+/** What a rider sees when opening a past trip in Recent: when, where, who drove, which car, and how it ended. No PIN. */
+function PastTripDetails({ b, label }: { b: Booking; label: string }) {
+  const rows: { icon: "clock" | "route" | "locate" | "flag" | "users" | "ticket"; k: string; v: React.ReactNode }[] = [
+    { icon: "clock", k: "When", v: fmtWhen(b.ride.departAt) },
+    { icon: "route", k: "Ride", v: `${b.ride.from} → ${b.ride.to}` },
+    { icon: "locate", k: "Pickup", v: b.pickupLabel },
+    { icon: "flag", k: "Drop", v: b.dropLabel },
+    { icon: "users", k: "Seats", v: `${b.seats} ${b.seats === 1 ? "seat" : "seats"}${b.costShareEstimate ? ` · est. share ₹${Math.round(b.costShareEstimate)}` : ""}` },
+    { icon: "ticket", k: "Status", v: `${label}${b.lateCancel ? " (cancelled late)" : ""}` },
+  ];
+  return (
+    <div id={`trip-${b.id}`} className="flex animate-rise flex-col gap-3 rounded-2xl bg-surface p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Avatar name={b.ride.driverName} size={44} photoUrl={b.ride.driverPhotoUrl} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-extrabold">{b.ride.driverName}</span>
+          <span className="flex flex-wrap items-center gap-1.5 text-muted">{b.ride.vehicle.color} {b.ride.vehicle.make} {b.ride.vehicle.model} <Plate plate={b.ride.vehicle.plateNumber} /></span>
+        </span>
+        {b.ride.vehicle.photoUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={b.ride.vehicle.photoUrl} alt={`${b.ride.vehicle.make} ${b.ride.vehicle.model}`} className="h-12 w-20 shrink-0 rounded-xl object-cover" />
+        )}
+      </div>
+      <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+        {rows.map((r) => (
+          <div key={r.k} className="flex items-start gap-2">
+            <Icon name={r.icon} size={15} className="mt-0.5 shrink-0 text-muted" />
+            <span className="min-w-0">
+              <dt className="text-[11px] font-bold uppercase tracking-wider text-muted">{r.k}</dt>
+              <dd className="font-bold">{r.v}</dd>
+            </span>
+          </div>
+        ))}
+      </dl>
+      {/* The ride chat stays open after the trip, but not for a cancelled seat. */}
+      {["CONFIRMED", "BOARDED", "NO_SHOW", "COMPLETED"].includes(b.status) && <Link href={`/messages/${b.ride.id}`} className="w-fit text-sm font-extrabold underline">Messages with the driver</Link>}
+    </div>
+  );
+}
+
+/** Ride / Drive switch: show the trips you take as a rider, or the rides you give as a driver. */
+function ModeToggle({ value, onChange }: { value: Mode; onChange: (m: Mode) => void }) {
+  const options: { value: Mode; label: string; icon: "car" | "wheel" }[] = [
+    { value: "ride", label: "Ride", icon: "car" },
+    { value: "drive", label: "Drive", icon: "wheel" },
+  ];
+  return (
+    // Two equal halves that size to their text, so the switch always fits inside the header and never shifts it.
+    <div role="radiogroup" aria-label="Show trips as" className="grid grid-cols-2 rounded-2xl bg-surface-2 p-1">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(o.value)}
+            className={`flex h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-sm font-extrabold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime ${on ? "bg-ink text-lime shadow-soft" : "text-muted hover:text-ink"}`}
+          >
+            <Icon name={o.icon} size={16} /> {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function TripsPage() {
   const { org } = useSession();
@@ -51,6 +216,9 @@ export default function TripsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [reporting, setReporting] = useState<{ id: string; name: string } | null>(null);
+  const [mode, setMode] = useState<Mode>("ride");
+  const [driving, setDriving] = useState<DrivingRide[] | null>(null);
+  const [pickedDrive, setPickedDrive] = useState<string | null>(null);
   const now = useNow(1000);
 
   const fetchAll = useCallback(() => Promise.all([api<Booking[]>("GET", "/me/bookings"), api<Req[]>("GET", "/me/requests")]), []);
@@ -59,11 +227,42 @@ export default function TripsPage() {
     setRequests(r);
   }, []);
   useEffect(() => {
-    if (!org) return;
+    if (!org || mode !== "ride") return;
     fetchAll().then(show, () => setMsg({ tone: "error", text: "Could not load your trips." }));
     const t = setInterval(() => fetchAll().then(show, () => undefined), 20_000);
     return () => clearInterval(t);
-  }, [org, fetchAll, show]);
+  }, [org, mode, fetchAll, show]);
+  // Rides you drive load only when the Drive side is open, so riders make no extra request.
+  useEffect(() => {
+    if (!org || mode !== "drive") return;
+    const load = () => api<DrivingRide[]>("GET", "/rides/driving").then(setDriving, () => setMsg({ tone: "error", text: "Could not load the rides you drive." }));
+    load();
+    const t = setInterval(load, 20_000);
+    return () => clearInterval(t);
+  }, [org, mode]);
+
+  // Google Calendar: one request when the page opens (and on Ride/Drive switch) for the per-ride "In calendar" switch.
+  const [cal, setCal] = useState<CalendarView | null>(null);
+  const [calBusy, setCalBusy] = useState<string | null>(null);
+  useEffect(() => {
+    if (org) api<CalendarView>("GET", "/me/calendar").then(setCal, () => setCal(null));
+  }, [org, mode]);
+  async function toggleCalendar(rideId: string, included: boolean) {
+    setCalBusy(rideId);
+    try {
+      setCal(await api<CalendarView>("PUT", `/me/calendar/rides/${rideId}`, { included }));
+    } catch (e) {
+      setMsg({ tone: "error", text: e instanceof RequestError ? e.message : "Your calendar could not be updated." });
+    } finally {
+      setCalBusy(null);
+    }
+  }
+  const calChip = (rideId: string, quick: QuickEvent) => <CalendarChip cal={cal} rideId={rideId} busy={calBusy === rideId} onToggle={toggleCalendar} quick={quick} />;
+
+  function switchMode(m: Mode) {
+    setMode(m);
+    setMsg(undefined);
+  }
 
   async function act(key: string, fn: () => Promise<unknown>, ok: string) {
     setBusy(key);
@@ -79,26 +278,128 @@ export default function TripsPage() {
     }
   }
 
-  const live = useMemo(() => (bookings ?? []).filter((b) => (b.status === "CONFIRMED" || b.status === "BOARDED") && !["COMPLETED", "CANCELLED"].includes(b.ride.status)), [bookings]);
+  // Re-checked every minute (not every second), so a trip moves to Recent once its time has passed.
+  const minute = Math.floor(now / 60_000);
+  const live = useMemo(() => (bookings ?? []).filter((b) => (b.status === "CONFIRMED" || b.status === "BOARDED") && !tripIsOver(b.ride.departAt, b.ride.status, minute * 60_000)), [bookings, minute]);
   const past = (bookings ?? []).filter((b) => !live.includes(b));
+  /** Badge for a trip in Recent: finished, cancelled, no-show, or simply over by the clock. */
+  const pastLabel = (b: Booking) => (b.status === "CONFIRMED" || b.status === "BOARDED" ? (b.ride.status === "CANCELLED" ? "cancelled" : "over") : b.status.toLowerCase().replace(/_/g, " "));
   const [rating, setRating] = useState<string | null>(null);
+  // A past trip opened with its arrow in Recent: its details show under the row and its route on the map.
+  const [openPast, setOpenPast] = useState<string | null>(null);
+  const opened = mode === "ride" ? past.find((b) => b.id === openPast) : undefined;
   const pending = requests.filter((r) => r.status === "PENDING");
   const recent = requests.filter((r) => r.status !== "PENDING" && r.status !== "ACCEPTED").slice(0, 6);
-  const selected = live.find((b) => b.id === picked) ?? live[0];
+  const selected = mode === "ride" ? live.find((b) => b.id === picked) ?? live[0] : undefined;
   const liveState = useLiveRide(selected?.ride.id ?? null);
 
-  const routes: MapRoute[] = selected ? [{ id: selected.id, path: toPath(selected.route), active: true }] : [];
+  const driveUpcoming = (driving ?? []).filter((r) => !tripIsOver(r.departAt, r.status, minute * 60_000, r.durationSeconds));
+  const driveDone = (driving ?? []).filter((r) => !driveUpcoming.includes(r));
+  const selectedDrive = mode === "drive" ? driveUpcoming.find((r) => r.id === pickedDrive) ?? driveUpcoming[0] : undefined;
+
+  // The map shows the opened past trip first, else the selected booked ride, else the selected ride you drive.
+  const onMap = opened ?? selected;
+  const routes: MapRoute[] = onMap
+    ? [{ id: onMap.id, path: toPath(onMap.route), active: true }]
+    : selectedDrive
+      ? [{ id: selectedDrive.id, path: toPath(selectedDrive.route), active: true }]
+      : [];
   const markers: MapMarker[] = [];
-  if (selected?.pickup) markers.push({ id: "pickup", at: selected.pickup, kind: "pickup", label: "Meet here", title: selected.pickupLabel });
-  if (selected?.drop) markers.push({ id: "drop", at: selected.drop, kind: "drop", label: "Drop", title: selected.dropLabel });
+  if (onMap?.pickup) markers.push({ id: "pickup", at: onMap.pickup, kind: "pickup", label: opened ? "Pickup" : "Meet here", title: onMap.pickupLabel });
+  if (onMap?.drop) markers.push({ id: "drop", at: onMap.drop, kind: "drop", label: "Drop", title: onMap.dropLabel });
 
   return (
     <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,440px)] xl:grid-cols-[minmax(0,1fr)_480px]">
       <div className="flex min-w-0 flex-col gap-6">
-        <PageHeader title="My trips" sub="Your booked rides with their PIN, and requests waiting for a driver." />
+        <PageHeader
+          title="My trips"
+          sub="Rides you booked, with their PIN, and rides you drive. Switch with Ride or Drive."
+          action={<ModeToggle value={mode} onChange={switchMode} />}
+        />
         {msg && <Notice tone={msg.tone} onClose={() => setMsg(undefined)}>{msg.text}</Notice>}
+        {cal?.available && !cal.connected && (
+          <Link href="/settings/calendar" className="flex items-center gap-3 rounded-[20px] bg-white p-3.5 text-sm shadow-soft transition-shadow hover:shadow-lift">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-lime text-ink"><Icon name="calendar" size={17} /></span>
+            <span className="min-w-0 flex-1"><span className="font-extrabold">{cal.needsReconnect ? "Connect Google Calendar again" : "Get ride reminders in Google Calendar"}</span><span className="block text-muted">Your rides in a calendar of their own, with a reminder before each.</span></span>
+            <Icon name="arrowRight" size={16} className="text-muted" />
+          </Link>
+        )}
 
-        {bookings === null ? (
+        {mode === "drive" ? (
+          driving === null ? (
+            <div className="flex flex-col gap-3" aria-label="Loading">
+              <Skeleton className="h-20" />
+              <Skeleton className="h-20" />
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-3">
+                <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-lime text-ink"><Icon name="wheel" size={16} /></span> Driving <Badge tone="neutral">{driveUpcoming.length}</Badge></h2>
+                {driveUpcoming.length === 0 && (
+                  <EmptyState icon="route" title="No rides to drive">
+                    <Link href="/drive" className="font-extrabold text-ink underline">Offer a ride</Link> and it will show up here.
+                  </EmptyState>
+                )}
+                {driveUpcoming.map((r, i) => {
+                  const active = r.id === selectedDrive?.id;
+                  const until = new Date(r.departAt).getTime() - now;
+                  return (
+                    <article
+                      key={r.id}
+                      onClick={() => setPickedDrive(r.id)}
+                      style={{ animationDelay: `${i * 60}ms` }}
+                      className={`flex animate-rise cursor-pointer flex-col gap-3 rounded-[22px] border-2 bg-white p-5 shadow-soft transition-all hover:shadow-lift ${active ? "border-ink" : "border-transparent"}`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xl font-extrabold">{fmtWhen(r.departAt)}</p>
+                          <p className="text-sm text-muted">{r.originLabel} → {r.destinationLabel}</p>
+                        </div>
+                        <span className="flex flex-col items-end gap-1.5">
+                          <Badge tone={r.status === "IN_PROGRESS" ? "lime" : "success"} dot={r.status === "IN_PROGRESS"}>{rideStatusLabel[r.status] ?? r.status.toLowerCase()}</Badge>
+                          {r.status !== "IN_PROGRESS" && fmtIn(until) && <Badge tone={until < 3_600_000 ? "lime" : "neutral"} dot={until < 3_600_000}>leaves {fmtIn(until)}</Badge>}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <Badge tone="neutral">{r.seatsBooked}/{r.seatsTotal} seats booked</Badge>
+                        {r.pendingRequests > 0 && <Badge tone="warning" dot>{r.pendingRequests} new {r.pendingRequests === 1 ? "request" : "requests"}</Badge>}
+                        {calChip(r.id, {
+                          title: `RYDO: you drive ${r.originLabel} → ${r.destinationLabel}`,
+                          start: r.departAt,
+                          durationSeconds: r.durationSeconds,
+                          location: r.originLabel,
+                          details: `${r.seatsBooked} of ${r.seatsTotal} seats booked. Open the ride in RYDO: ${webOrigin()}/drive/rides/${r.id}`,
+                        })}
+                        <Link href={`/drive/rides/${r.id}`} onClick={(e) => e.stopPropagation()} className="ml-auto inline-flex items-center gap-1 font-extrabold underline">
+                          Open ride <Icon name="arrowRight" size={14} />
+                        </Link>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {driveDone.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2"><Icon name="route" size={16} /></span> Recent</h2>
+                  <ul className="flex flex-col divide-y divide-line rounded-[22px] bg-white px-4 shadow-soft">
+                    {driveDone.map((r) => (
+                      <li key={r.id}>
+                        <Link href={`/drive/rides/${r.id}`} className="group flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                          <span className="flex min-w-0 items-center gap-2"><Icon name="wheel" size={16} className="shrink-0 text-muted" /><span className="min-w-0 truncate group-hover:underline">{fmtWhen(r.departAt)} · {r.originLabel} → {r.destinationLabel}</span></span>
+                          <span className="flex items-center gap-2">
+                            <Badge tone={r.status === "COMPLETED" ? "success" : "neutral"}>{r.status === "COMPLETED" ? "completed" : "over"}</Badge>
+                            <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-2 text-ink transition-colors group-hover:bg-line"><Icon name="arrowRight" size={16} className="transition-transform group-hover:translate-x-0.5" /></span>
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )
+        ) : bookings === null ? (
           <div className="flex flex-col gap-3" aria-label="Loading">
             <Skeleton className="h-64" />
             <Skeleton className="h-20" />
@@ -106,7 +407,7 @@ export default function TripsPage() {
         ) : (
           <>
             <div className="flex flex-col gap-3">
-              <h2 className="flex items-center gap-2 text-lg font-extrabold">Booked <Badge tone="neutral">{live.length}</Badge></h2>
+              <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-lime text-ink"><Icon name="ticket" size={16} /></span> Booked <Badge tone="neutral">{live.length}</Badge></h2>
               {live.length === 0 && (
                 <EmptyState icon="ticket" title="No booked rides">
                   <Link href="/ride" className="font-extrabold text-ink underline">Find a ride</Link> and your PIN will show up here.
@@ -149,6 +450,15 @@ export default function TripsPage() {
                       <Icon name="locate" size={16} className="text-muted" />
                       Meet at <span className="font-extrabold">{b.pickupLabel}</span>
                       {b.costShareEstimate ? <Badge tone="neutral">est. share ₹{Math.round(b.costShareEstimate)}</Badge> : null}
+                      <span className="ml-auto">
+                        {calChip(b.ride.id, {
+                          title: `RYDO: ride with ${b.ride.driverName}`,
+                          start: b.ride.departAt,
+                          location: b.pickupLabel,
+                          // No PIN: it is told to the driver only inside the car.
+                          details: `Meet at ${b.pickupLabel}. ${b.ride.from} → ${b.ride.to}. Car: ${b.ride.vehicle.color} ${b.ride.vehicle.make} ${b.ride.vehicle.model}, ${b.ride.vehicle.plateNumber}. Your PIN and the live car are in RYDO: ${webOrigin()}/trips`,
+                        })}
+                      </span>
                     </p>
                     {active && <RiderLive rideId={b.ride.id} state={liveState} onRated={() => fetchAll().then(show)} />}
                     {b.pin && b.status === "CONFIRMED" && (
@@ -179,7 +489,7 @@ export default function TripsPage() {
             </div>
 
             <div className="flex flex-col gap-3">
-              <h2 className="flex items-center gap-2 text-lg font-extrabold">Waiting for a driver <Badge tone={pending.length ? "warning" : "neutral"}>{pending.length}</Badge></h2>
+              <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFEDD5] text-[#9A3412]"><Icon name="clock" size={16} /></span> Waiting for a driver <Badge tone={pending.length ? "warning" : "neutral"}>{pending.length}</Badge></h2>
               {pending.length === 0 && <p className="text-sm text-muted">No open requests.</p>}
               {pending.map((r) => {
                 const total = new Date(r.expiresAt).getTime() - new Date(r.createdAt).getTime();
@@ -208,17 +518,39 @@ export default function TripsPage() {
 
             {(recent.length > 0 || past.length > 0) && (
               <div className="flex flex-col gap-2">
-                <h2 className="text-lg font-extrabold">Recent</h2>
+                <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2"><Icon name="route" size={16} /></span> Recent</h2>
                 <ul className="flex flex-col divide-y divide-line rounded-[22px] bg-white px-4 shadow-soft">
-                  {past.map((b) => (
+                  {past.map((b) => {
+                    const open = openPast === b.id;
+                    return (
                     <li key={b.id} className="flex flex-col gap-2 py-3 text-sm">
                       <span className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="flex items-center gap-2"><Icon name="ticket" size={16} className="text-muted" />{fmtWhen(b.ride.departAt)} · {b.ride.driverName}</span>
+                        <button
+                          type="button"
+                          aria-expanded={open}
+                          aria-controls={`trip-${b.id}`}
+                          onClick={() => setOpenPast(open ? null : b.id)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline"
+                        >
+                          <Icon name="ticket" size={16} className="shrink-0 text-muted" />
+                          <span className="min-w-0 truncate">{fmtWhen(b.ride.departAt)} · {b.ride.driverName}</span>
+                        </button>
                         <span className="flex items-center gap-2">
                           {b.status === "COMPLETED" && !b.ride.ratedDriver && rating !== b.id && <Button variant="soft" className="h-8 px-3" onClick={() => setRating(b.id)}>★ Rate</Button>}
-                          <Badge tone={b.status === "COMPLETED" ? "success" : "neutral"}>{b.status.toLowerCase().replace(/_/g, " ")}{b.lateCancel ? " (late)" : ""}</Badge>
+                          <Badge tone={b.status === "COMPLETED" ? "success" : "neutral"}>{pastLabel(b)}{b.lateCancel ? " (late)" : ""}</Badge>
+                          <button
+                            type="button"
+                            aria-expanded={open}
+                            aria-controls={`trip-${b.id}`}
+                            aria-label={open ? "Hide trip details" : "Show trip details"}
+                            onClick={() => setOpenPast(open ? null : b.id)}
+                            className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-2 text-ink transition-colors hover:bg-line"
+                          >
+                            <Icon name="chevronDown" size={16} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+                          </button>
                         </span>
                       </span>
+                      {open && <PastTripDetails b={b} label={pastLabel(b)} />}
                       {rating === b.id && (
                         <Stars
                           busy={busy === `rate${b.id}`}
@@ -226,7 +558,8 @@ export default function TripsPage() {
                         />
                       )}
                     </li>
-                  ))}
+                    );
+                  })}
                   {recent.map((r) => (
                     <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
                       <span className="flex items-center gap-2"><Icon name="clock" size={16} className="text-muted" />Request · {fmtWhen(r.ride.departAt)} · {r.ride.driverName}</span>
@@ -242,9 +575,15 @@ export default function TripsPage() {
 
       <div className="order-first lg:order-none">
         <div className="lg:sticky lg:top-[84px]">
-          <MapView routes={routes} markers={markers} vehicles={liveState.location ? [{ id: "car", at: liveState.location, label: selected?.ride.driverName }] : []} followId={liveState.live?.ride.status === "IN_PROGRESS" ? "car" : null} className="h-64 sm:h-80 lg:h-[calc(100vh-108px)]">
-            {selected ? (
+          <MapView routes={routes} markers={markers} vehicles={!opened && liveState.location ? [{ id: "car", at: liveState.location, label: selected?.ride.driverName }] : []} followId={!opened && liveState.live?.ride.status === "IN_PROGRESS" ? "car" : null} className="h-64 sm:h-80 lg:h-[calc(100vh-108px)]">
+            {opened ? (
+              <span className="rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold shadow-lift backdrop-blur">{fmtWhen(opened.ride.departAt)} · {opened.ride.driverName} · {pastLabel(opened)}</span>
+            ) : selected ? (
               <span className="rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold shadow-lift backdrop-blur">{fmtWhen(selected.ride.departAt)} · {selected.ride.driverName}</span>
+            ) : selectedDrive ? (
+              <span className="rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold shadow-lift backdrop-blur">{fmtWhen(selectedDrive.departAt)} · you drive</span>
+            ) : mode === "drive" ? (
+              driving !== null && <span className="rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold shadow-lift backdrop-blur">The ride you drive shows here</span>
             ) : bookings !== null ? (
               <span className="rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold shadow-lift backdrop-blur">Your booked ride shows here</span>
             ) : null}

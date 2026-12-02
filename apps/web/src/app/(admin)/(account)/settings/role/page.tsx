@@ -59,6 +59,14 @@ const TOOLS: Record<PersonaKey, { heading: string; can: string[]; tools: Tool[] 
       { href: "/structure", icon: "layers", t: "Offices & teams", d: "Where people work" },
     ],
   },
+  SUPPORT_AGENT: {
+    heading: "You look after your colleagues",
+    can: ["See and answer reported issues", "Follow up on safety reports", "Read feedback about RYDO"],
+    tools: [
+      { href: "/manage/issues", icon: "flag", t: "Issues", d: "Reports from riders and drivers" },
+      { href: "/manage/feedback", icon: "star", t: "Feedback", d: "What people say about RYDO" },
+    ],
+  },
   DRIVER: {
     heading: "You share your seats",
     can: ["Offer rides to the office and back", "Accept or decline requests", "Chat with riders on your ride", "Keep your vehicle and documents up to date"],

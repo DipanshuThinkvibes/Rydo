@@ -5,6 +5,7 @@ import type { OrgSettings } from "@rydo/shared";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { Button, Card, Input, Notice, PageHeader } from "@/components/ui";
+import { Icon } from "@/components/icons";
 
 interface Company {
   id: string;
@@ -21,7 +22,7 @@ const rules: NumberRule[] = [
   { key: "requestTimeoutMinutes", label: "Scheduled requests expire after", unit: "minutes", help: "For rides booked ahead." },
   { key: "waitFreeMinutes", label: "Driver waits for free", unit: "minutes", help: "At each pickup." },
   { key: "noShowAfterMinutes", label: "Driver can mark no-show after", unit: "minutes", help: "Counted from arriving at the pickup." },
-  { key: "pickupRadiusMeters", label: "Pickup can be up to", unit: "metres from the route", help: "Used to find matching rides." },
+  { key: "pickupRadiusMeters", label: "Best-match pickup distance", unit: "metres from the route", help: "Pickups this close get full marks. Pickups up to 5 km away are still shown, with a lower match percent." },
   { key: "maxDetourMinutes", label: "A pickup may add at most", unit: "minutes", help: "To the driver's trip." },
   { key: "longStopMinutes", label: "Ask \"Everything OK?\" after a stop of", unit: "minutes", help: "During a live trip." },
 ];
@@ -136,6 +137,13 @@ export default function CompanyPage() {
             <input type="checkbox" className="h-5 w-5 accent-[#0B1426]" disabled={!editable} checked={settings.womenOnlyEnabled} onChange={(e) => setSettings({ ...settings, womenOnlyEnabled: e.target.checked })} />
             Offer women-only rides
           </label>
+          <p className="flex items-start gap-3 rounded-2xl bg-surface p-4 text-sm">
+            <Icon name="globe" size={18} className="mt-0.5 shrink-0" />
+            <span>
+              <b className="block">Rides are shared across RYDO</b>
+              <span className="text-muted">Rides offered by verified drivers at any company on RYDO show to every rider, and yours show to theirs. Riders from other companies see the driver&apos;s first name, photo, company and vehicle; never email, phone or department. Safety reports reach both companies&apos; HR.</span>
+            </span>
+          </p>
           <div className="flex flex-col gap-1.5">
             <label htmlFor="cost" className="text-sm font-bold">Running cost estimate (₹ per km)</label>
             <input

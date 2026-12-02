@@ -53,12 +53,12 @@ export default function PlacesPage() {
   if (!org) return <p className="text-muted">Choose a company first.</p>;
 
   return (
-    <section className="flex max-w-3xl flex-col gap-5">
-      <PageHeader title="Saved places" sub="Save your home, office and other addresses once. Your default home and office fill in when you search for a ride or plan your week." action={!adding && <Button onClick={() => setAdding(true)} disabled={(places?.length ?? 0) >= MAX_SAVED_PLACES}><Icon name="plus" size={16} /> Add address</Button>} />
+    <section className="flex max-w-5xl flex-col gap-5">
+      <PageHeader title="Saved addresses" sub="Save your home, office and other addresses once. Your default home and office fill in when you search for a ride or plan your week." action={!adding && <Button onClick={() => setAdding(true)} disabled={(places?.length ?? 0) >= MAX_SAVED_PLACES}><Icon name="plus" size={16} /> Add address</Button>} />
       {msg && <Notice tone={msg.tone} onClose={() => setMsg(undefined)}>{msg.text}</Notice>}
 
       {adding && (
-        <Card>
+        <Card title="New address" icon="locate" tone="lime">
           <form onSubmit={add} className="flex flex-col gap-4" noValidate>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Kind of address">
               {SAVED_PLACE_LABELS.map((k) => (
@@ -80,10 +80,10 @@ export default function PlacesPage() {
       ) : places.length === 0 ? (
         <EmptyState icon="locate" title="No saved addresses yet">Add your home and office to search for rides faster.</EmptyState>
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul className="grid gap-3 md:grid-cols-2">
           {places.map((p) => (
-            <li key={p.id} className="flex animate-rise flex-wrap items-center gap-3 rounded-[22px] bg-white p-4 shadow-soft">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-2"><Icon name={p.label === "OFFICE" ? "building" : "locate"} size={19} /></span>
+            <li key={p.id} className="flex animate-rise flex-wrap items-center gap-3 rounded-[24px] bg-white p-4 shadow-soft ring-1 ring-line/70 transition-all hover:-translate-y-0.5 hover:shadow-lift">
+              <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${p.label === "HOME" ? "bg-lime text-ink" : p.label === "OFFICE" ? "bg-ink text-lime" : "bg-[#DCE6FF] text-[#1E3A8A]"}`}><Icon name={p.label === "OFFICE" ? "building" : "locate"} size={20} /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-2 font-extrabold">{p.name} <Badge tone="neutral">{KIND[p.label]}</Badge>{p.isDefault && <Badge tone="lime">default {KIND[p.label].toLowerCase()}</Badge>}</span>
                 <span className="block truncate text-sm text-muted">{p.address}</span>

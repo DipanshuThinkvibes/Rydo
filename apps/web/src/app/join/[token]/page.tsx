@@ -46,8 +46,19 @@ export default function JoinPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 p-4 sm:p-8">
-      <Link href="/" aria-label="RYDO home" className="w-fit"><Logo /></Link>
+    <main className="min-h-screen bg-surface">
+      <div className="relative overflow-hidden bg-ink px-4 pb-24 pt-8 text-white sm:px-8">
+        <span aria-hidden="true" className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-lime/15 blur-3xl" />
+        <div className="relative mx-auto flex max-w-2xl flex-col gap-6">
+          <Link href="/" aria-label="RYDO home" className="w-fit"><Logo light /></Link>
+          <div>
+            <p className="text-xs font-extrabold uppercase tracking-[3px] text-lime">Invitation</p>
+            <h1 className="mt-2 text-3xl font-extrabold sm:text-4xl">{info ? `Join ${info.company} on RYDO` : "Join your company on RYDO"}</h1>
+            <p className="mt-2 max-w-xl text-[#B8C2D6]">Fill in your details once. Your account is ready as soon as you send the form.</p>
+          </div>
+        </div>
+      </div>
+      <div className="relative mx-auto -mt-16 flex max-w-2xl flex-col gap-6 px-4 pb-16 sm:px-8">
       {problem ? (
         <div className="flex flex-col gap-4 rounded-[28px] bg-white p-6 shadow-soft">
           <h1 className="text-2xl font-extrabold">This link cannot be used</h1>
@@ -63,6 +74,7 @@ export default function JoinPage() {
           <p className="text-xs text-muted">Your account is ready as soon as you submit. This link works until {new Date(info.expiresAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}. Already registered? <Link href="/sign-in" className="font-extrabold underline">Sign in</Link>.</p>
         </div>
       )}
+      </div>
     </main>
   );
 }

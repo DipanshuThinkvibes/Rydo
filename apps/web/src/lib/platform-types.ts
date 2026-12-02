@@ -28,6 +28,8 @@ export interface Client {
 export interface ClientDetail extends Client {
   settings: OrgSettings;
   notes: string | null;
+  /** Legal details from onboarding (PAN, registration ID, owner…). */
+  details: Partial<import("@rydo/shared").OrgDetails>;
   admins: { membershipId: string; name: string; email: string; status: string; roles: string[]; hasPassword: boolean }[];
   offices: { id: string; name: string; address: string; lat: number; lng: number; isDefault: boolean }[];
   series: { day: string; rides: number; bookings: number }[];

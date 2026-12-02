@@ -36,10 +36,21 @@ export const rideSearchSchema = z.object({
   ac: z.boolean().optional(),
   womenOnly: z.boolean().default(false),
 });
+/**
+ * How a rider's pickup and drop are matched to a ride. The drop must be the same place as the ride's drop (within DROP_SAME_METERS).
+ * The pickup is not a fixed cut-off: any ride whose route passes within PICKUP_MAX_METERS is shown, and the closer the pickup the higher
+ * the match percent (full marks inside the company's own pickup distance).
+ */
+export const DROP_SAME_METERS = 1000;
+export const PICKUP_MAX_METERS = 5000;
+
 export type RideSearch = z.infer<typeof rideSearchSchema>;
 
 export interface RideMatch {
   rideId: string;
+  /** The driver's company. `otherCompany` = a ride from another company in the shared network. */
+  company?: string;
+  otherCompany?: boolean;
   score: number;
   reasons: string[];
   departAt: string;

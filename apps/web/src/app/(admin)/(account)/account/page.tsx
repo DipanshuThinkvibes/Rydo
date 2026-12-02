@@ -1,16 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import { Badge, Button, Input, Notice, Ring, Select } from "@/components/ui";
-import { Icon, type IconName } from "@/components/icons";
+import { Badge, Button, Input, Notice, Select } from "@/components/ui";
 import { Section, useAccount, type Msg } from "@/components/account-hub";
+import { EmergencyContacts } from "@/components/emergency-contacts";
+import { ProfileDetailsForm } from "@/components/profile-details";
 
 /** Profile tab: who you are, how others see you, and what is left to complete. Fields adapt to your profile. */
 export default function ProfilePage() {
-  const { me, org, reload } = useSession();
+  const { me, org, reload, isAdmin } = useSession();
   const { profile, emailState, setEmailState, reloadProfile, removePhoto } = useAccount();
 
   const [name, setName] = useState<string | null>(null);
@@ -83,19 +83,24 @@ export default function ProfilePage() {
     }
   }
 
-  const steps: { done: boolean; label: string; hint: string; icon: IconName; href: string }[] = [
-    { done: !!profile?.photoUrl, label: "Add a profile photo", hint: "Colleagues trust a face", icon: "user", href: "#photo" },
-    { done: !!profile?.phone, label: "Add your phone number", hint: "Private, never shown to others", icon: "phone", href: "#profile" },
-    { done: !!emailState?.verified, label: "Verify your email", hint: "Proves the account is yours", icon: "shield", href: "#email" },
-    { done: (profile?.emergencyContacts ?? 0) > 0, label: "Add an emergency contact", hint: "Someone to tell if you share a trip", icon: "alert", href: "/settings/safety" },
-  ];
-  const left = steps.filter((s) => !s.done).length;
-  const pct = Math.round(((steps.length - left + 1) / (steps.length + 1)) * 100);
 
   return (
-    <div className="grid gap-5 lg:grid-cols-3">
-      <div className="flex flex-col gap-5 lg:col-span-2">
-        <Section id="profile" icon="user" title="Profile" sub={org ? "This is how colleagues see you. Your phone number stays private." : "Your name as RYDO staff and colleagues see it."}>
+    <div className="grid gap-5 lg:grid-cols-[210px_minmax(0,1fr)]">
+      <nav aria-label="On this page" className="hidden lg:block">
+        <ul className="sticky top-[84px] flex flex-col gap-1 rounded-[22px] bg-white p-2 shadow-soft">
+          {[
+            { id: "profile", t: "Profile", show: true },
+            { id: "email", t: "Email", show: true },
+            { id: "work", t: "Work details", show: !!org },
+            { id: "private", t: "Private details", show: !!org },
+            { id: "emergency", t: "Emergency contacts", show: !!org && !isAdmin },
+          ].filter((x) => x.show).map((x) => (
+            <li key={x.id}><a href={`#${x.id}`} className="block rounded-xl px-3 py-2 text-sm font-bold text-muted transition-colors hover:bg-surface hover:text-ink">{x.t}</a></li>
+          ))}
+        </ul>
+      </nav>
+      <div className="flex min-w-0 flex-col gap-5">
+        <Section id="profile" tone="lime" icon="user" title="Profile" sub={org ? "This is how colleagues see you. Your phone number stays private." : "Your name as RYDO staff and colleagues see it."}>
           <form onSubmit={saveProfile} className="flex flex-col gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <Input id="p-name" label="Name" required value={nameVal} onChange={(e) => setName(e.target.value)} error={pFields.name} />
@@ -138,44 +143,10 @@ export default function ProfilePage() {
           ) : null}
           {eMsg && <Notice tone={eMsg.tone}>{eMsg.text}</Notice>}
         </Section>
+        {org && <ProfileDetailsForm />}
+        {org && !isAdmin && <EmergencyContacts />}
       </div>
 
-      <div className="flex flex-col gap-5">
-        {org && profile && (
-          <Section id="photo" icon="sparkle" title="Profile strength" aside={<Ring value={pct} size={48} stroke={5} tone="lime"><span className="text-[11px] font-extrabold">{pct}%</span></Ring>}>
-            <p className="-mt-2 text-sm text-muted">{left === 0 ? "All done. Nice work." : `${left} ${left === 1 ? "step" : "steps"} to go.`}</p>
-            <ul className="flex flex-col gap-2">
-              {steps.map((s) => {
-                const body = (
-                  <>
-                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${s.done ? "bg-success-bg text-success" : "bg-white text-muted"}`}><Icon name={s.done ? "check" : s.icon} size={15} /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className={`block text-sm font-extrabold ${s.done ? "text-muted line-through" : ""}`}>{s.label}</span>
-                      {!s.done && <span className="text-xs text-muted">{s.hint}</span>}
-                    </span>
-                    {!s.done && <Icon name="arrowRight" size={14} className="text-muted" />}
-                  </>
-                );
-                return <li key={s.label}>{s.done ? <div className="flex items-center gap-3 rounded-2xl bg-surface p-3">{body}</div> : <Link href={s.href} className="flex items-center gap-3 rounded-2xl bg-surface p-3 transition-colors hover:bg-surface-2">{body}</Link>}</li>;
-              })}
-            </ul>
-          </Section>
-        )}
-
-        {profile && profile.rating.recentComments.length > 0 && (
-          <Section icon="star" title="What people said">
-            {profile.rating.recentComments.map((c, i) => (
-              <p key={i} className="rounded-2xl bg-surface p-3 text-sm"><span className="text-[#B45309]">{"★".repeat(c.stars)}</span> {c.comment}</p>
-            ))}
-          </Section>
-        )}
-
-        {!org && (
-          <Section icon="shield" title="Your access">
-            <p className="text-sm text-muted">You are signed in as RYDO staff. Owner tools are under the <b className="text-ink">RYDO owner</b> tab, and your devices and password are under <b className="text-ink">Security</b>.</p>
-          </Section>
-        )}
-      </div>
     </div>
   );
 }

@@ -19,6 +19,16 @@
   --color-sky: #2563eb;
   --color-orange: #ea580c;
   --font-sans: var(--font-manrope);
+  /* Type scale, one notch smaller than Tailwind's default so the app reads compact (owner asked, 2026-12-01). */
+  --text-xs: 0.6875rem; /* 11px */
+  --text-sm: 0.8125rem; /* 13px */
+  --text-base: 0.9375rem; /* 15px */
+  --text-lg: 1.0625rem; /* 17px */
+  --text-xl: 1.125rem; /* 18px */
+  --text-2xl: 1.3125rem; /* 21px */
+  --text-3xl: 1.625rem; /* 26px */
+  --text-4xl: 1.875rem; /* 30px */
+  --text-5xl: 2.5rem; /* 40px */
   --shadow-soft: 0 1px 2px rgba(11, 20, 38, 0.04), 0 8px 24px rgba(11, 20, 38, 0.06);
   --shadow-lift: 0 2px 4px rgba(11, 20, 38, 0.06), 0 16px 40px rgba(11, 20, 38, 0.12);
   --animate-rise: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -43,6 +53,7 @@ body {
   background: var(--color-surface);
   color: var(--color-ink);
   font-family: var(--font-manrope), system-ui, sans-serif;
+  font-size: var(--text-base);
   -webkit-font-smoothing: antialiased;
 }
 

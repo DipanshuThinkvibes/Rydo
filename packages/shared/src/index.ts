@@ -14,3 +14,6 @@ export * from './registration';
 export * from './invites';
 export * from './google';
 export * from './settings';
+export * from './profile-details';
+export * from './calendar';
+export * from './vehicle-catalog';

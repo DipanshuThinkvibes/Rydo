@@ -58,6 +58,8 @@ export interface MembershipSummary {
   organization: { id: string; name: string; slug: string; features: OrgFeatures; licenses?: { product: string; state: string; expiresAt: string | null; daysLeft: number | null }[] };
   status: 'PENDING' | 'ACTIVE' | 'REJECTED' | 'SUSPENDED' | 'LEFT';
   roles: OrgRoleName[];
+  /** The employee ID in this company, if HR or the sign-up gave one. */
+  employeeCode?: string | null;
 }
 
 export interface AuthResult {

@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ID_PROOFS, type IdType } from "@/lib/validators";
-import { ORG_ROLES, type OrgRoleName } from "@rydo/shared";
+import { EMPLOYEE_ROLES, isAdminAccount, type OrgRoleName } from "@rydo/shared";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { JOIN_METHOD_LABEL, type JoinMethod } from "@rydo/shared";
-import { Badge, Button, Notice, PageHeader } from "@/components/ui";
+import { Badge, Button, Notice, PageHeader, Segmented } from "@/components/ui";
 import { InviteLinks } from "@/components/invite-links";
+import { DetailsStep } from "@/components/employee-details-form";
+import type { CompanyInfo, EmployeeDetails } from "@/lib/signup-api";
+import { Icon } from "@/components/icons";
 
 interface Member {
   id: string;
@@ -34,7 +37,7 @@ const filters = [
   { key: "", label: "Everyone" },
 ] as const;
 
-const roleLabel: Record<OrgRoleName, string> = { ORG_ADMIN: "Org Admin", HR_ADMIN: "HR Admin", OPS_ADMIN: "Ops Admin", RIDER: "Rider", DRIVER: "Driver" };
+const roleLabel: Record<OrgRoleName, string> = { ORG_ADMIN: "Org Admin", HR_ADMIN: "HR Admin", OPS_ADMIN: "Ops Admin", SUPPORT_AGENT: "Support", RIDER: "Rider", DRIVER: "Driver" };
 
 export default function EmployeesPage() {
   const { org, me, can } = useSession();
@@ -46,6 +49,8 @@ export default function EmployeesPage() {
   const [open, setOpen] = useState<string>();
   const [error, setError] = useState<string>();
   const [busyId, setBusyId] = useState<string>();
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<string>();
 
   const fetchRows = useCallback(() => {
     const qs = new URLSearchParams();
@@ -86,21 +91,22 @@ export default function EmployeesPage() {
   return (
     <section className="flex max-w-4xl flex-col gap-5">
       <PageHeader title="Employees" sub="New sign-ups wait here until HR approves them. Or invite people with a link and their account is ready at once. Approved people can book and offer rides." />
+      {can("ORG_ADMIN", "HR_ADMIN") && <SupportOwner reloadKey={rows} adding={adding} onAdd={() => { setAdded(undefined); setAdding(true); }} />}
+      {added && <Notice tone="ok" onClose={() => setAdded(undefined)}>{added}</Notice>}
+      {adding && (
+        <AddSupportPerson
+          departments={departments}
+          onCancel={() => setAdding(false)}
+          onDone={(name, email) => {
+            setAdding(false);
+            setAdded(`${name} is now on your support team. We emailed ${email} how to sign in.`);
+            void load();
+          }}
+        />
+      )}
       {can("ORG_ADMIN", "HR_ADMIN") && <InviteLinks onChanged={() => void load()} />}
       <div className="flex flex-wrap items-center gap-3">
-        <div role="group" aria-label="Filter" className="flex w-fit flex-wrap gap-1 rounded-2xl bg-surface-2 p-1">
-          {filters.map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              aria-pressed={filter === f.key}
-              onClick={() => setFilter(f.key)}
-              className={`min-h-10 rounded-xl px-4 text-sm font-extrabold ${filter === f.key ? "bg-white shadow-sm" : "text-muted"}`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <Segmented label="Show" value={filter} onChange={setFilter} options={filters.map((f) => ({ value: f.key, label: f.label }))} />
         <form
           role="search"
           className="flex flex-[1_1_220px] gap-2"
@@ -116,9 +122,9 @@ export default function EmployeesPage() {
       </div>
       {error && <Notice tone="error">{error}</Notice>}
       {rows === null ? (
-        <p className="text-muted">Loading…</p>
+        <div className="flex flex-col gap-3"><div className="h-20 animate-pulse rounded-[22px] bg-surface-2" /><div className="h-20 animate-pulse rounded-[22px] bg-surface-2" /></div>
       ) : rows.length === 0 ? (
-        <div className="rounded-[18px] border-[1.5px] border-dashed border-line-strong p-8 text-center text-muted">
+        <div className="rounded-[24px] bg-gradient-to-b from-white to-surface p-10 text-center font-bold text-muted ring-1 ring-line/70">
           {filter === "PENDING" && !search ? "No one is waiting. New sign-ups will appear here." : "No employees match."}
         </div>
       ) : (
@@ -127,9 +133,9 @@ export default function EmployeesPage() {
             const busy = busyId === m.id;
             const isOpen = open === m.id;
             return (
-              <li key={m.id} className="rounded-[18px] border border-line bg-white">
+              <li key={m.id} className="rounded-[22px] bg-white shadow-soft ring-1 ring-line/70 transition-all hover:-translate-y-0.5 hover:shadow-lift">
                 <div className="flex flex-wrap items-center gap-4 p-4">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E0EAFF] font-extrabold text-[#1E3A8A]">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-ink font-extrabold text-lime">
                     {m.name.split(" ").map((p) => p[0]).slice(0, 2).join("")}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
@@ -168,7 +174,8 @@ export default function EmployeesPage() {
                   <MemberPanel
                     member={m}
                     departments={departments}
-                    canEditRoles={can("ORG_ADMIN")}
+                    canEditRoles={can("ORG_ADMIN", "HR_ADMIN")}
+                    orgAdmin={can("ORG_ADMIN")}
                     isMe={m.id === myMembershipId}
                     busy={busy}
                     act={(fn) => act(m.id, fn)}
@@ -183,7 +190,7 @@ export default function EmployeesPage() {
   );
 }
 
-function MemberPanel({ member, departments, canEditRoles, isMe, busy, act }: { member: Member; departments: Department[]; canEditRoles: boolean; isMe: boolean; busy: boolean; act: (fn: () => Promise<unknown>) => void }) {
+function MemberPanel({ member, departments, canEditRoles, orgAdmin, isMe, busy, act }: { member: Member; departments: Department[]; canEditRoles: boolean; orgAdmin: boolean; isMe: boolean; busy: boolean; act: (fn: () => Promise<unknown>) => void }) {
   const [roles, setRoles] = useState<OrgRoleName[]>(member.roles);
   const toggle = (r: OrgRoleName) => setRoles((rs) => (rs.includes(r) ? rs.filter((x) => x !== r) : [...rs, r]));
   const changed = roles.length !== member.roles.length || roles.some((r) => !member.roles.includes(r));
@@ -205,13 +212,21 @@ function MemberPanel({ member, departments, canEditRoles, isMe, busy, act }: { m
           ))}
         </select>
       </div>
-      {canEditRoles && (
+      {canEditRoles && isAdminAccount(member.roles) && (
+        <div className="flex flex-[2_1_320px] flex-col gap-1.5">
+          <span className="text-sm font-bold">Roles</span>
+          <p className="rounded-2xl bg-surface p-3 text-sm text-muted">
+            <span className="font-extrabold text-ink">{member.roles.map((r) => roleLabel[r]).join(", ")}</span> · an admin account, so it does not ride or drive.
+          </p>
+        </div>
+      )}
+      {canEditRoles && !isAdminAccount(member.roles) && (
         <fieldset className="flex flex-[2_1_320px] flex-col gap-2">
           <legend className="mb-1.5 text-sm font-bold">Roles</legend>
           <div className="flex flex-wrap gap-2">
-            {ORG_ROLES.map((r) => (
-              <label key={r} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-full border-[1.5px] px-3 text-sm font-bold ${roles.includes(r) ? "border-ink bg-ink text-white" : "border-line-strong"}`}>
-                <input type="checkbox" className="sr-only" checked={roles.includes(r)} onChange={() => toggle(r)} />
+            {EMPLOYEE_ROLES.map((r) => (
+              <label key={r} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-full border-[1.5px] px-3 text-sm font-bold ${roles.includes(r) ? "border-ink bg-ink text-white" : "border-line-strong"} ${!orgAdmin && r !== "SUPPORT_AGENT" ? "cursor-not-allowed opacity-50" : ""}`}>
+                <input type="checkbox" className="sr-only" checked={roles.includes(r)} disabled={!orgAdmin && r !== "SUPPORT_AGENT"} onChange={() => toggle(r)} />
                 {roleLabel[r]}
               </label>
             ))}
@@ -234,6 +249,81 @@ function MemberPanel({ member, departments, canEditRoles, isMe, busy, act }: { m
             <Button disabled={busy} onClick={() => act(() => api("POST", `/admin/members/${member.id}/reactivate`))}>Reactivate</Button>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+/** Who handles the company's support now: the people with the Support role, or HR while there is nobody. */
+function SupportOwner({ reloadKey, adding, onAdd }: { reloadKey: unknown; adding: boolean; onAdd: () => void }) {
+  const [who, setWho] = useState<{ by: string | null; people: { membershipId: string; name: string }[] } | null>(null);
+  useEffect(() => {
+    api<{ by: string | null; people: { membershipId: string; name: string }[] }>("GET", "/admin/members/support").then(setWho, () => setWho(null));
+  }, [reloadKey]);
+  if (!who) return null;
+  const team = who.by === "SUPPORT_AGENT";
+  return (
+    <div className={`flex flex-wrap items-center gap-3 rounded-[20px] p-4 ${team ? "bg-[#FFEDD5]/60" : "bg-surface"}`}>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#9A3412] shadow-soft"><Icon name="chat" size={18} /></span>
+      <span className="min-w-0 flex-1 text-sm">
+        <span className="block font-extrabold">{team ? "Your support team handles issues and safety reports" : "HR handles support for now"}</span>
+        <span className="text-muted">{team ? who.people.map((p) => p.name).join(", ") : "Add a support person, and issues, safety reports and feedback go to them instead."}</span>
+      </span>
+      {team && <Badge tone="warning">{who.people.length} {who.people.length === 1 ? "person" : "people"}</Badge>}
+      {!adding && (
+        <Button variant="soft" onClick={onAdd}>
+          <Icon name="plus" size={16} /> Add support person
+        </Button>
+      )}
+    </div>
+  );
+}
+
+const blankDetails: EmployeeDetails = { fullName: "", workEmail: "", phone: "", idType: "AADHAAR", idNumber: "", employeeId: "", managerName: "", managerEmail: "", department: "", designation: "", office: "" };
+
+/** HR adds a new person straight onto the support team, with the same details an employee gives when they join. */
+function AddSupportPerson({ departments, onCancel, onDone }: { departments: Department[]; onCancel: () => void; onDone: (name: string, email: string) => void }) {
+  const [base, setBase] = useState<{ name: string; domains: string[]; offices: string[] } | null>(null);
+  const [problem, setProblem] = useState<string>();
+  useEffect(() => {
+    Promise.all([api<{ name: string; emailDomains: string[] }>("GET", "/admin/org"), api<{ name: string }[]>("GET", "/admin/offices")]).then(
+      ([o, offices]) => setBase({ name: o.name, domains: o.emailDomains, offices: [...new Set(offices.map((x) => x.name))] }),
+      (e) => setProblem(e instanceof RequestError ? e.message : "Could not open the form."),
+    );
+  }, []);
+  const company: CompanyInfo | null = base ? { id: "", name: base.name, domains: base.domains, departments: [...new Set(departments.map((d) => d.name))], offices: base.offices } : null;
+
+  async function add(d: EmployeeDetails) {
+    await api("POST", "/admin/members/support", {
+      fullName: d.fullName,
+      email: d.workEmail,
+      phone: d.phone,
+      idType: d.idType,
+      idLast4: d.idNumber.slice(-4),
+      employeeId: d.employeeId,
+      designation: d.designation,
+      department: d.department,
+      office: d.office,
+      managerName: d.managerName,
+      managerEmail: d.managerEmail,
+    });
+    onDone(d.fullName, d.workEmail);
+  }
+
+  return (
+    <div className="flex animate-rise flex-col gap-4 rounded-[24px] bg-white p-5 shadow-soft sm:p-6">
+      <div className="flex items-center justify-between gap-3">
+        <span className="rounded-full bg-[#FFEDD5] px-3 py-1 text-xs font-extrabold text-[#9A3412]">Support role · active at once</span>
+        <button type="button" aria-label="Close" onClick={onCancel} className="rounded-lg p-1.5 text-muted hover:bg-surface hover:text-ink"><Icon name="x" size={18} /></button>
+      </div>
+      {problem ? (
+        <Notice tone="error">{problem}</Notice>
+      ) : !company ? (
+        <div className="h-72 animate-pulse rounded-2xl bg-surface-2" />
+      ) : (
+        <>
+          <DetailsStep company={company} initial={blankDetails} onSubmit={add} onBack={undefined} viaGoogle={false} byAdmin heading="Add a support person" submitLabel="Add to support team" />
+          <p className="text-xs text-muted">They get the Support role only: they handle issues, safety reports and feedback, and cannot ride or drive with this account. We email them how to sign in with their work email; no password is set here.</p>
+        </>
       )}
     </div>
   );

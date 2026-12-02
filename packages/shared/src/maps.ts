@@ -14,6 +14,15 @@ export const autocompleteQuerySchema = z.object({
   lng: z.coerce.number().min(-180).max(180).optional(),
 });
 
+/** Address for a pinned point on the map (the user dragged the map to a spot). */
+export const reverseQuerySchema = z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) });
+export interface ReverseResult {
+  /** Short name, e.g. "Koramangala 5th Block". */
+  label: string;
+  /** Full address. */
+  address: string;
+}
+
 /** Route preview between two points, e.g. while a driver publishes a ride. */
 export const routeQuerySchema = z.object({
   fromLat: z.coerce.number().min(-90).max(90),

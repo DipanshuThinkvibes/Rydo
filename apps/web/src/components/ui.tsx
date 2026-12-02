@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes } from "react";
-import { Icon } from "@/components/icons";
+import { Icon, type IconName } from "@/components/icons";
 
 type Variant = "primary" | "lime" | "ghost" | "danger" | "soft";
 const variants: Record<Variant, string> = {
@@ -69,18 +69,40 @@ export function Textarea({ label, error, id, hint, ...props }: React.TextareaHTM
   );
 }
 
-export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={`rounded-[22px] border border-line/70 bg-white p-5 shadow-soft ${className}`}>{children}</div>;
+const CARD_TONE = { lime: "bg-lime text-ink", blue: "bg-[#DCE6FF] text-[#1E3A8A]", violet: "bg-[#EDE9FE] text-[#5B21B6]", orange: "bg-[#FFEDD5] text-[#9A3412]", neutral: "bg-white/10 text-lime" } as const;
+
+/**
+ * A white card. Give it a title (and an icon) and it gets the dark header band used across RYDO;
+ * the className then styles the body under the band.
+ */
+export function Card({ children, className = "", title, sub, icon, tone = "neutral", aside }: { children: React.ReactNode; className?: string; title?: React.ReactNode; sub?: React.ReactNode; icon?: IconName; tone?: keyof typeof CARD_TONE; aside?: React.ReactNode }) {
+  if (!title) return <div className={`rounded-[24px] bg-white p-5 shadow-soft ring-1 ring-line/70 ${className}`}>{children}</div>;
+  return (
+    <section className="overflow-hidden rounded-[26px] bg-white shadow-soft ring-1 ring-line/70">
+      <div className="relative flex flex-wrap items-center gap-3 overflow-hidden bg-ink px-5 py-4 text-white">
+        <span aria-hidden="true" className="pointer-events-none absolute -right-10 -top-14 h-32 w-32 rounded-full bg-lime/20 blur-3xl" />
+        {icon && <span className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${CARD_TONE[tone]}`}><Icon name={icon} size={18} /></span>}
+        <div className="relative min-w-0 flex-1">
+          <h2 className="flex flex-wrap items-center gap-2 text-base font-extrabold leading-tight">{title}</h2>
+          {sub && <p className="mt-0.5 text-xs text-[#B8C2D6]">{sub}</p>}
+        </div>
+        {aside && <div className="relative">{aside}</div>}
+      </div>
+      <div className={`p-5 ${className}`}>{children}</div>
+    </section>
+  );
 }
 
 export function PageHeader({ title, sub, action }: { title: string; sub?: string; action?: React.ReactNode }) {
   return (
-    <div className="flex animate-rise flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 className="text-[28px] font-extrabold leading-tight tracking-tight">{title}</h1>
-        {sub && <p className="mt-1 text-sm text-muted">{sub}</p>}
+    <div className="relative flex animate-rise flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[28px] bg-ink px-6 py-6 text-white shadow-lift sm:px-7">
+      <span aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-lime/20 blur-3xl" />
+      <span aria-hidden="true" className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-[#2563eb]/20 blur-3xl" />
+      <div className="relative min-w-0">
+        <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-[24px]">{title}</h1>
+        {sub && <p className="mt-1 max-w-2xl text-sm text-[#B8C2D6]">{sub}</p>}
       </div>
-      {action}
+      {action && <div className="relative rounded-2xl bg-white p-1.5 text-ink shadow-soft">{action}</div>}
     </div>
   );
 }
@@ -142,22 +164,22 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
 }
 
 /** Segmented choice (one of a few). */
+/** Choose one option from a picklist (filters, status, period…). Shows the label, then the choice. */
 export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-2xl bg-surface-2 p-1">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={`h-9 rounded-xl px-3.5 text-sm font-extrabold transition-all ${value === o.value ? "bg-white text-ink shadow-soft" : "text-muted hover:text-ink"}`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
+    <label className="relative inline-flex items-center">
+      <span className="sr-only">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as T)}
+        className="h-11 cursor-pointer appearance-none rounded-2xl border-[1.5px] border-line-strong bg-white py-0 pl-4 pr-10 text-sm font-extrabold text-ink outline-none transition-colors hover:border-ink focus:border-ink"
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="pointer-events-none absolute right-3.5 text-muted"><path d="m6 9 6 6 6-6" /></svg>
+    </label>
   );
 }
 
@@ -207,10 +229,11 @@ export function Avatar({ name, tone = "sky", size = 44, photoUrl }: { name: stri
 
 export function EmptyState({ icon, title, children }: { icon: Parameters<typeof Icon>[0]["name"]; title: string; children?: React.ReactNode }) {
   return (
-    <div className="flex animate-rise flex-col items-center gap-2 rounded-[22px] border-[1.5px] border-dashed border-line-strong bg-white/60 px-6 py-10 text-center">
-      <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-2 text-muted"><Icon name={icon} /></span>
-      <p className="font-extrabold">{title}</p>
-      {children && <p className="max-w-sm text-sm text-muted">{children}</p>}
+    <div className="relative flex animate-rise flex-col items-center gap-3 overflow-hidden rounded-[24px] bg-gradient-to-b from-white to-surface px-6 py-12 text-center ring-1 ring-line/70">
+      <span aria-hidden="true" className="pointer-events-none absolute -top-16 left-1/2 h-40 w-40 -translate-x-1/2 rounded-full bg-lime/30 blur-3xl" />
+      <span className="relative flex h-16 w-16 items-center justify-center rounded-3xl bg-ink text-lime shadow-lift"><Icon name={icon} size={26} /></span>
+      <p className="relative text-lg font-extrabold">{title}</p>
+      {children && <p className="relative max-w-sm text-sm text-muted">{children}</p>}
     </div>
   );
 }

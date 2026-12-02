@@ -1,8 +1,14 @@
-export const ORG_ROLES = ['ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'RIDER', 'DRIVER'] as const;
+export const ORG_ROLES = ['ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT', 'RIDER', 'DRIVER'] as const;
 export type OrgRoleName = (typeof ORG_ROLES)[number];
 
 /** Roles that may use the web admin app. */
-export const ADMIN_ROLES: OrgRoleName[] = ['ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN'];
+export const ADMIN_ROLES: OrgRoleName[] = ['ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT'];
+
+/**
+ * The company's own support team. HR gives this role to the people who handle issues, safety reports and feedback.
+ * While nobody has it, HR handles support (and the Org admin if there is no HR).
+ */
+export const SUPPORT_ROLE: OrgRoleName = 'SUPPORT_AGENT';
 
 /** Roles for people who ride or drive. */
 export const EMPLOYEE_ROLES: OrgRoleName[] = ['RIDER', 'DRIVER'];

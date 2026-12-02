@@ -51,7 +51,7 @@ export default function AnnouncementsPage() {
     <section className="flex max-w-3xl flex-col gap-5">
       <PageHeader title="Announcements" sub="Tell your employees something important. They see it in the app and on their phone." />
       {allowed && (
-        <Card>
+        <Card title="New announcement" sub="Everyone in your company sees it." icon="megaphone" tone="lime">
           <form onSubmit={send} className="flex flex-col gap-4">
             <Input id="a-title" label="Title" required value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} error={fields.title} />
             <Textarea id="a-body" label="Message" required value={body} onChange={(e) => setBody(e.target.value)} maxLength={1000} error={fields.body} />
@@ -71,7 +71,7 @@ export default function AnnouncementsPage() {
       <h2 className="text-lg font-extrabold">Sent so far</h2>
       {items?.length === 0 && <EmptyState icon="megaphone" title="Nothing sent yet" />}
       {items?.map((a) => (
-        <Card key={a.id} className="flex flex-col gap-1">
+        <Card key={a.id} className="flex flex-col gap-1 border-l-4 border-l-lime">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-extrabold">{a.title}</span>
             <Badge tone="neutral">{a.recipients} people</Badge>

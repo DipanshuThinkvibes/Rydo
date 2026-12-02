@@ -78,3 +78,31 @@ Owner's words: "We are the main product owner for RYDO and we will manage this e
 - **Decision:** No payment or pricing model for now: nothing was added for payments, settlements or plans; everything is free. Ride chat is private to the driver and one confirmed rider (admins cannot read it). Survey results are anonymous. Push goes through a PushAdapter (Firebase over HTTPS, a logger when not configured). Announcement history lives in the activity log.
 - **Why:** Owner asked for all documented features except payments and pricing. Privacy: the specification allows admin access to chat only with an operational need, which is not defined yet. No package install was possible, so Firebase is called directly.
 - **Rejected:** Letting admins read chats by default; storing announcements in a new table; adding the Firebase Admin package.
+
+## 2026-11-25 Shared ride network is opt-in, not open (SUPERSEDED 2026-12-01: rides now show to every company)
+- **Decision:** rides can cross companies only inside an opt-in network: RYDO switches it on per client AND the client's Org admin agrees AND the Share licence is active. Non-network companies stay fully private (the company wall is unchanged for them).
+- **Why:** clients signed up expecting staff data to stay inside their company, drivers are vetted by their own HR only, and a company without a licence must not ride through another. Cross-company riders see first name, photo, company and vehicle only; safety reports reach both HR teams.
+
+## 2026-12-01 My week has two day choices: Ride and Leave
+- **Decision:** a day in My week is either "Ride" (I need a ride; times; the planner books) or "Leave" (no ride). Office and Home were removed from the screens. Stored values are unchanged (Ride = OFFICE; old WFH days read as Leave), so no migration and older clients keep working.
+- **Why:** owner: Home and Leave did the same thing (no ride), and "Office" read as a place rather than "I need a ride".
+- **Rejected:** a migration renaming the enum (no benefit for users; risk for other clients).
+- **Update 2026-12-02:** the calendar only marks leave. Picking a date range saves it as Leave at once (no form); tapping a leave day turns it back into a ride day. Ride days come from "My usual week". Owner: "only leave … not show this form, just select automatically".
+
+## 2026-12-01 Every offered ride shows to every company (replaces the 2026-11-25 opt-in network)
+- **Decision:** a ride offered by a verified driver shows to riders of every company on RYDO. No opt-in: the RYDO "Shared ride network" feature and the company "join network" checkbox are removed. A company takes part while it is active and its Share is on with a valid licence; a paused or unlicensed company neither sees nor shows rides across companies. Cross-company privacy is unchanged: riders see the driver's first name, photo, company and vehicle only; safety reports reach both companies' HR; admins still see only their own company's rides.
+- **Why:** owner's rule ("if anyone offers a ride, the ride shows to everyone"); a karan@anjali.com rider could not see an Acme Tech ride under the opt-in model.
+- **Rejected:** keeping the opt-in (owner said it is not the rule); dropping the company wall for everything (admins, HR data and reports stay per company).
+
+## 2026-11-30 Google Calendar: RYDO's own calendar, free/busy only, person decides clashes
+- **Decision:** riders and drivers can connect Google Calendar. RYDO writes only to a "RYDO rides" calendar it creates (scope `calendar.app.created`) and reads only free/busy of the main calendar (`calendar.freebusy`) to spot clashes. Rides go in automatically with a per-ride switch; reminder time and colour are the person's. On a clash the person sets the priority (ask each time / ride first / own events first) and can decide per ride; RYDO never cancels a booking because of a clash. The PIN is never put in a calendar. Refresh tokens are stored encrypted.
+- **Why:** owner asked for ride reminders in a separate calendar with manual conflict handling; the narrow scopes avoid reading people's private events and keep the Google review simpler.
+- **Rejected:** writing into the person's main calendar (`calendar.events`, too broad); reading event titles to show what clashes; cancelling rides automatically on a clash; an .ics feed (no reminders control, no clash check).
+
+## 2026-11-30 HR adds support people directly; Manage shows only Rider and Driver
+- **Decision:** HR (and the Org admin) can create a new Support account with the full employee details form; it is active at once, Support role only, no password (email code). The Manage roles chips show only Rider and Driver; admin and support accounts show their role read-only.
+- **Why:** owner wanted a direct way to staff the support desk and a simpler Manage panel.
+
+## 2026-11-27 Company support: a Support role, HR covers by default
+- **Decision:** each company's support (issues, safety reports, feedback) goes to people HR gives the Support role; while nobody has it, HR handles it (then the Org admin). Support is an admin-type account role (no riding), and HR may grant only this role.
+- **Why:** companies asked for a dedicated support desk without losing the default that HR is always responsible.

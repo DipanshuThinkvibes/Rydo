@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { LICENSE_CLASS_LABEL, FUEL_LABEL, type LicenseClass } from "@rydo/shared";
-import { Badge, Button, Notice, PageHeader } from "@/components/ui";
+import { Badge, Button, Notice, PageHeader, Segmented } from "@/components/ui";
 import { Icon } from "@/components/icons";
 
 interface Vehicle {
@@ -105,24 +105,14 @@ export default function DriversPage() {
   return (
     <section className="flex max-w-4xl flex-col gap-5">
       <PageHeader title="Drivers" sub="Drivers appear here after their vehicle has passed the vehicle check. Review the papers, then approve. Every document you open is logged." />
-      <div role="group" aria-label="Filter" className="flex w-fit flex-wrap gap-1 rounded-2xl bg-surface-2 p-1">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            aria-pressed={tab === t.key}
-            onClick={() => setTab(t.key)}
-            className={`min-h-10 rounded-xl px-4 text-sm font-extrabold ${tab === t.key ? "bg-white shadow-sm" : "text-muted"}`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="w-fit">
+        <Segmented label="Show" value={tab} onChange={setTab} options={tabs.map((t) => ({ value: t.key, label: t.label }))} />
       </div>
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {rows === null ? (
-        <p className="text-muted">Loading…</p>
+        <div className="flex flex-col gap-3"><div className="h-20 animate-pulse rounded-[22px] bg-surface-2" /><div className="h-20 animate-pulse rounded-[22px] bg-surface-2" /></div>
       ) : rows.length === 0 ? (
-        <div className="rounded-[18px] border-[1.5px] border-dashed border-line-strong p-8 text-center text-muted">
+        <div className="rounded-[24px] bg-gradient-to-b from-white to-surface p-10 text-center font-bold text-muted ring-1 ring-line/70">
           {tab === "PENDING" ? "Nothing to review. A driver appears here once their vehicle check has passed and they have applied." : "No drivers here."}
         </div>
       ) : (

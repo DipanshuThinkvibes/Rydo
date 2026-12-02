@@ -25,7 +25,8 @@ export default function ClientsPage() {
 
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return (clients ?? []).filter((c) => (status === "all" || c.status === status) && (!term || c.name.toLowerCase().includes(term) || c.emailDomains.some((d) => d.includes(term)) || c.slug.includes(term)));
+    // Only companies that are connected to RYDO (set up and active, or paused); not unfinished sign-ups.
+    return (clients ?? []).filter((c) => c.status !== "PENDING").filter((c) => (status === "all" || c.status === status) && (!term || c.name.toLowerCase().includes(term) || c.emailDomains.some((d) => d.includes(term)) || c.slug.includes(term)));
   }, [clients, q, status]);
 
   if (!me?.user.isPlatformAdmin) return <Notice tone="error">RYDO owner team only.</Notice>;
@@ -34,7 +35,7 @@ export default function ClientsPage() {
     <section className="flex max-w-6xl flex-col gap-5">
       <PageHeader
         title="Clients"
-        sub="Companies using RYDO. Open one to change its plan, features or admins."
+        sub="Companies connected to RYDO. Open one to see its employees, licences, offices and company details."
         action={
           <Link href="/platform/clients/new" className="inline-flex h-11 items-center gap-2 rounded-2xl bg-lime px-5 text-sm font-extrabold text-ink shadow-[0_6px_16px_rgba(140,190,40,.28)] hover:bg-lime-hover active:scale-[.97]">
             <Icon name="plus" size={18} /> Add client
@@ -60,18 +61,15 @@ export default function ClientsPage() {
       )}
 
       {shown.length > 0 && (
-        <div className="overflow-x-auto rounded-[22px] bg-white shadow-soft">
-          <table className="w-full min-w-[860px] text-sm">
+        <div className="overflow-x-auto rounded-[26px] bg-white shadow-soft ring-1 ring-line/70 [&_thead]:bg-ink [&_thead]:text-white [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-surface">
+          <table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs font-bold uppercase tracking-wider text-muted">
                 <th className="px-5 py-3 font-bold">Client</th>
                 <th className="px-3 py-3 font-bold">Status</th>
                 <th className="px-3 py-3 text-right font-bold">Employees</th>
-                <th className="px-3 py-3 text-right font-bold">Drivers</th>
-                <th className="px-3 py-3 text-right font-bold">Rides next 7 days</th>
-                <th className="px-3 py-3 text-right font-bold">Bookings 7 days</th>
-                <th className="px-3 py-3 font-bold">Modules</th>
-                <th className="px-5 py-3 font-bold">Last activity</th>
+                <th className="px-3 py-3 font-bold">Licences</th>
+                <th className="px-5 py-3 font-bold">Client since</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -102,12 +100,6 @@ export default function ClientsPage() {
                       {c.maxEmployees ? <span className="text-muted"> / {c.maxEmployees}</span> : null}
                       {s?.pendingMembers ? <span className="block text-xs font-bold text-warning">{s.pendingMembers} waiting</span> : null}
                     </td>
-                    <td className="px-3 py-3.5 text-right tabular-nums">
-                      <span className="font-extrabold">{s?.verifiedDrivers ?? 0}</span>
-                      {s?.pendingDrivers ? <span className="block text-xs font-bold text-warning">{s.pendingDrivers} to check</span> : null}
-                    </td>
-                    <td className="px-3 py-3.5 text-right font-extrabold tabular-nums">{s?.ridesNext7 ?? 0}</td>
-                    <td className="px-3 py-3.5 text-right font-extrabold tabular-nums">{s?.bookingsLast7 ?? 0}</td>
                     <td className="px-3 py-3.5">
                       <span className="flex flex-wrap gap-1">
                         {c.features.share && <Badge tone="lime">Share</Badge>}
@@ -116,7 +108,7 @@ export default function ClientsPage() {
                         {!c.features.share && !c.features.enterprise && !c.features.campus && <span className="text-xs text-muted">none</span>}
                       </span>
                     </td>
-                    <td className="px-5 py-3.5 text-xs text-muted">{s?.lastActivityAt ? fmtDay(s.lastActivityAt) : "—"}</td>
+                    <td className="px-5 py-3.5 text-xs font-bold text-muted">{fmtDay(c.createdAt)}</td>
                   </tr>
                 );
               })}

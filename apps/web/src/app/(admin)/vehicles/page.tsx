@@ -63,7 +63,7 @@ export default function VehiclesPage() {
     );
 
   return (
-    <section className="flex max-w-4xl flex-col gap-5">
+    <section className="flex max-w-5xl flex-col gap-5">
       <PageHeader title="Vehicles" sub="Each vehicle is checked before you can use it for a ride: number plate, registration (RC) and insurance." action={!adding && <Button onClick={() => setAdding(true)}><Icon name="plus" size={16} /> Add a vehicle</Button>} />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
@@ -94,7 +94,7 @@ export default function VehiclesPage() {
                 {v.checkStatus !== "VERIFIED" && <p className="rounded-2xl bg-warning-bg p-3 text-sm font-bold text-warning">This vehicle cannot be used for rides until it passes the check.</p>}
 
                 <div className="grid gap-3 2xl:grid-cols-2">
-                  <PaperCard kind="VEHICLE_RC" title="Registration certificate (RC)" hint={`Must match the plate, ${v.plateNumber}.`} vehicleId={v.id} doc={rc} reload={load} run={runPaper} busy={busy === "paper"} />
+                  <PaperCard kind="VEHICLE_RC" title="Registration certificate (RC)" plateNumber={v.plateNumber} hint={`Must match the plate, ${v.plateNumber}.`} vehicleId={v.id} doc={rc} reload={load} run={runPaper} busy={busy === "paper"} />
                   <PaperCard kind="INSURANCE" title="Vehicle insurance" hint="Policy number. Must still be in date." vehicleId={v.id} doc={ins} reload={load} run={runPaper} busy={busy === "paper"} />
                 </div>
 

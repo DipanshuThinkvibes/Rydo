@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { DEFAULT_ORG_FEATURES, ORG_FEATURE_INFO, type OfficeInput, type OrgFeatures } from "@rydo/shared";
+import { DEFAULT_ORG_FEATURES, ORG_FEATURE_INFO, type OfficeInput, type OnboardingForm, type OrgDetails, type OrgFeatures } from "@rydo/shared";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { Badge, Button, Card, Input, Notice, PageHeader, Segmented, Toggle, fieldClass } from "@/components/ui";
@@ -10,7 +11,7 @@ import { Icon } from "@/components/icons";
 import { PlaceSearch } from "@/components/place-search";
 import { MapView } from "@/components/map/map-view";
 
-const STEPS = ["Company", "People", "Offices", "Plan & features", "Review"] as const;
+const STEPS = ["Company", "People", "Offices & teams", "Plan & features", "Review"] as const;
 const ZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York"];
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
@@ -28,6 +29,8 @@ export default function NewClientPage() {
   const [admin, setAdmin] = useState({ name: "", email: "", password: "", sameAsContact: true });
   const [sendWelcome, setSendWelcome] = useState(true);
   const [offices, setOffices] = useState<OfficeInput[]>([]);
+  const [teams, setTeams] = useState("");
+  const teamList = () => [...new Set(teams.split(/[,\n]+/).map((t) => t.trim()).filter(Boolean))];
   const [features, setFeatures] = useState<OrgFeatures>(DEFAULT_ORG_FEATURES);
   const [limit, setLimit] = useState<string>("");
   const [radius, setRadius] = useState("1000");
@@ -35,6 +38,23 @@ export default function NewClientPage() {
   const [error, setError] = useState<{ text: string; fields?: Record<string, string> }>();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ id: string; welcomeSent: boolean } | null>(null);
+  // Coming from an enquiry: fill everything from its onboarding form; the offices are pinned on the map here.
+  const inquiryId = useSearchParams().get("inquiry");
+  const [details, setDetails] = useState<Partial<OrgDetails>>({});
+  const [formOffices, setFormOffices] = useState<{ name: string; address: string }[]>([]);
+  useEffect(() => {
+    if (!inquiryId) return;
+    api<{ onboarding: OnboardingForm | null }>("GET", `/admin/platform/inquiries/${inquiryId}`).then((r) => {
+      const f = r.onboarding;
+      if (!f) return;
+      setCompany((c) => ({ ...c, name: f.company.name, slug: slugify(f.company.name), domains: f.company.emailDomains.join(", ") }));
+      setContact({ name: f.contact.name, email: f.contact.email, phone: f.contact.phone });
+      setAdmin((a) => ({ ...a, name: f.admin.name, email: f.admin.email, sameAsContact: false }));
+      setDetails(f.details);
+      setFormOffices(f.offices);
+      setLimit(String(f.company.employeeCount));
+    }, () => undefined);
+  }, [inquiryId]);
 
   if (!me?.user.isPlatformAdmin) return <Notice tone="error">RYDO owner team only.</Notice>;
 
@@ -72,6 +92,9 @@ export default function NewClientPage() {
         features,
         maxEmployees: limit ? Number(limit) : null,
         sendWelcome,
+        departments: teamList(),
+        details,
+        ...(inquiryId ? { inquiryId } : {}),
       });
       setDone(r);
     } catch (e) {
@@ -110,6 +133,11 @@ export default function NewClientPage() {
     <section className="flex max-w-5xl flex-col gap-5">
       <Link href="/platform/clients" className="flex w-fit items-center gap-1.5 text-sm font-bold text-muted hover:text-ink"><Icon name="arrowLeft" size={16} /> Clients</Link>
       <PageHeader title="Add a client" sub="Set up a company on RYDO in one go. You can change all of this later." />
+      {inquiryId && formOffices.length > 0 && (
+        <Notice tone="ok">
+          Filled from the onboarding form. Pin these offices on the map in the Offices step: {formOffices.map((o) => `${o.name} (${o.address})`).join("; ")}.
+        </Notice>
+      )}
 
       <ol className="flex flex-wrap gap-2" aria-label="Steps">
         {STEPS.map((s, i) => (
@@ -201,6 +229,11 @@ export default function NewClientPage() {
               </ul>
             </div>
             <MapView markers={offices.map((o, i) => ({ id: String(i), at: o, kind: "office" as const, title: o.name }))} className="h-72 lg:h-[380px]" />
+            <label className="flex flex-col gap-1.5 text-sm font-bold lg:col-span-2">
+              Teams (one per line or separated by commas)
+              <textarea rows={3} value={teams} onChange={(e) => setTeams(e.target.value)} placeholder={"Engineering, Sales, HR"} className="rounded-2xl border-[1.5px] border-line-strong bg-surface p-3 text-sm font-semibold outline-none focus:border-ink focus:bg-white" />
+              <span className="text-xs font-semibold text-muted">Only RYDO adds offices and teams. You can change them later on the client page.</span>
+            </label>
           </div>
         )}
 
@@ -254,6 +287,7 @@ export default function NewClientPage() {
               ["First admin", `${adminFinal.name} · ${adminFinal.email}`],
               ["Sign-in", admin.password ? "Temporary password (share privately)" : "They set it with “Forgot password?”"],
               ["Welcome email", sendWelcome ? "Yes" : "No"],
+              ["Teams", teamList().join(", ") || "None yet"],
               ["Offices", offices.length ? offices.map((o) => o.name + (o.isDefault ? " (main)" : "")).join(", ") : "None yet"],
               ["Modules", (["share", "enterprise", "campus"] as const).filter((k) => features[k]).map((k) => ORG_FEATURE_INFO[k].label).join(", ") || "None"],
               ["Options", (["womenOnly", "autoAcceptTeam", "costShare"] as const).map((k) => `${ORG_FEATURE_INFO[k].label}: ${features[k] ? "on" : "off"}`).join(" · ")],

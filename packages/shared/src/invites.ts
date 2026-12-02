@@ -27,6 +27,15 @@ export const inviteJoinSchema = registrationSchema.extend({
 });
 export type InviteJoin = z.infer<typeof inviteJoinSchema>;
 
+/**
+ * HR (or the Org admin) adds a person to the company support team: the same details as the employee form, plus their
+ * work email. No password: the person signs in with an email code or sets a password with "Forgot password".
+ */
+export const addSupportMemberSchema = registrationSchema.extend({
+  email: z.string().trim().toLowerCase().email('Enter their work email').max(200),
+});
+export type AddSupportMember = z.infer<typeof addSupportMemberSchema>;
+
 export interface InviteView {
   id: string;
   createdAt: string;

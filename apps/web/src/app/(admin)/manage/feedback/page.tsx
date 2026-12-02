@@ -38,8 +38,7 @@ function Bars({ rows, unit = "" }: { rows: { label: string; value: number }[]; u
   );
 }
 
-function InsightsView() {
-  const [days, setDays] = useState("90");
+function InsightsView({ days }: { days: string }) {
   const [data, setData] = useState<Insights | null>(null);
   useEffect(() => {
     api<Insights>("GET", `/admin/feedback/insights?days=${days}`).then(setData, () => undefined);
@@ -47,7 +46,6 @@ function InsightsView() {
   if (!data) return <Skeleton className="h-64" />;
   return (
     <div className="flex flex-col gap-5">
-      <Segmented label="Period" value={days} onChange={setDays} options={[{ value: "30", label: "30 days" }, { value: "90", label: "90 days" }, { value: "365", label: "1 year" }]} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Tile label="Average ride rating" value={data.rides.averageRating ? `${data.rides.averageRating} ★` : "–"} sub={`${data.rides.ratings} ratings`} />
         <Tile label="Feedback received" value={data.feedback.total} sub={`${data.feedback.byStatus.NEW ?? 0} new`} />
@@ -55,10 +53,10 @@ function InsightsView() {
         <Tile label="Survey response rate" value={data.surveys.avgResponseRate != null ? `${Math.round(data.surveys.avgResponseRate * 100)}%` : "–"} sub={`${data.surveys.published} surveys`} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="flex flex-col gap-3"><h2 className="font-extrabold">Ride rating by week</h2>{data.rides.trend.length ? <Bars rows={data.rides.trend.map((t) => ({ label: t.week, value: t.avg }))} unit=" ★" /> : <p className="text-sm text-muted">No ratings in this period.</p>}</Card>
-        <Card className="flex flex-col gap-3"><h2 className="font-extrabold">Feedback by topic</h2>{data.feedback.byCategory.length ? <Bars rows={data.feedback.byCategory.map((c) => ({ label: c.label, value: c.count }))} /> : <p className="text-sm text-muted">No feedback yet.</p>}</Card>
-        <Card className="flex flex-col gap-3"><h2 className="font-extrabold">Issues by type</h2>{data.issues.byCategory.length ? <Bars rows={data.issues.byCategory.map((c) => ({ label: ISSUE_LABEL[c.category] ?? c.category, value: c.total }))} /> : <p className="text-sm text-muted">No issues reported.</p>}</Card>
-        <Card className="flex flex-col gap-3"><h2 className="font-extrabold">Hours to resolve, by week</h2>{data.issues.resolutionTrend.length ? <Bars rows={data.issues.resolutionTrend.map((t) => ({ label: t.week, value: t.avgHours }))} unit=" h" /> : <p className="text-sm text-muted">Nothing resolved in this period.</p>}</Card>
+        <Card title="Ride rating by week" icon="star" tone="lime" className="flex flex-col gap-3">{data.rides.trend.length ? <Bars rows={data.rides.trend.map((t) => ({ label: t.week, value: t.avg }))} unit=" ★" /> : <p className="text-sm text-muted">No ratings in this period.</p>}</Card>
+        <Card title="Feedback by topic" icon="chat" tone="blue" className="flex flex-col gap-3">{data.feedback.byCategory.length ? <Bars rows={data.feedback.byCategory.map((c) => ({ label: c.label, value: c.count }))} /> : <p className="text-sm text-muted">No feedback yet.</p>}</Card>
+        <Card title="Issues by type" icon="flag" tone="orange" className="flex flex-col gap-3">{data.issues.byCategory.length ? <Bars rows={data.issues.byCategory.map((c) => ({ label: ISSUE_LABEL[c.category] ?? c.category, value: c.total }))} /> : <p className="text-sm text-muted">No issues reported.</p>}</Card>
+        <Card title="Hours to resolve, by week" icon="clock" tone="violet" className="flex flex-col gap-3">{data.issues.resolutionTrend.length ? <Bars rows={data.issues.resolutionTrend.map((t) => ({ label: t.week, value: t.avgHours }))} unit=" h" /> : <p className="text-sm text-muted">Nothing resolved in this period.</p>}</Card>
       </div>
       <Card className="flex flex-col gap-3">
         <h2 className="font-extrabold">Words people keep using</h2>
@@ -68,9 +66,8 @@ function InsightsView() {
   );
 }
 
-function Entries() {
+function Entries({ status }: { status: "" | (typeof FEEDBACK_STATUSES)[number] }) {
   const { support } = useSession();
-  const [status, setStatus] = useState<"" | (typeof FEEDBACK_STATUSES)[number]>("");
   const [items, setItems] = useState<Entry[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [err, setErr] = useState<string>();
@@ -111,13 +108,12 @@ function Entries() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Segmented label="Status" value={status} onChange={setStatus} options={[{ value: "", label: "All" }, { value: "NEW", label: "New" }, { value: "REVIEWED", label: "Reviewed" }, { value: "CLOSED", label: "Closed" }]} />
         <Button variant="ghost" className="ml-auto" onClick={() => download("/admin/feedback/export.csv", "rydo-feedback.csv").catch(() => setErr("Download failed."))}>Export CSV</Button>
       </div>
       {err && <Notice tone="error" onClose={() => setErr(undefined)}>{err}</Notice>}
       {items?.length === 0 && <EmptyState icon="star" title="No feedback here" />}
       {items?.map((f) => (
-        <Card key={f.id} className="flex flex-col gap-1.5">
+        <Card key={f.id} className="flex flex-col gap-1.5 border-l-4 border-l-lime">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-extrabold">{FEEDBACK_LABEL[f.category] ?? f.categoryLabel}</span>
             {f.rating && <span className="text-sm text-[#B45309]">{"★".repeat(f.rating)}</span>}
@@ -138,15 +134,29 @@ function Entries() {
   );
 }
 
+/** One picklist for the whole page: insights for a period, or the feedback list by status. */
+const VIEWS = [
+  { value: "insights-30", label: "Insights · last 30 days" },
+  { value: "insights-90", label: "Insights · last 90 days" },
+  { value: "insights-365", label: "Insights · last year" },
+  { value: "all", label: "All feedback" },
+  { value: "NEW", label: "New feedback" },
+  { value: "REVIEWED", label: "Reviewed feedback" },
+  { value: "CLOSED", label: "Closed feedback" },
+] as const;
+type View = (typeof VIEWS)[number]["value"];
+
 export default function ManageFeedbackPage() {
   const { org } = useSession();
-  const [tab, setTab] = useState<"insights" | "entries">("insights");
+  const [view, setView] = useState<View>("insights-90");
   if (!org) return null;
   return (
     <section className="flex max-w-5xl flex-col gap-5">
       <PageHeader title="Feedback" sub="What your employees tell you, and the trends behind it." />
-      <Segmented label="View" value={tab} onChange={setTab} options={[{ value: "insights", label: "Insights" }, { value: "entries", label: "All feedback" }]} />
-      {tab === "insights" ? <InsightsView /> : <Entries />}
+      <div className="w-fit">
+        <Segmented label="Show" value={view} onChange={setView} options={VIEWS.map((v) => ({ value: v.value, label: v.label }))} />
+      </div>
+      {view.startsWith("insights-") ? <InsightsView days={view.slice("insights-".length)} /> : <Entries status={view === "all" ? "" : (view as (typeof FEEDBACK_STATUSES)[number])} />}
     </section>
   );
 }

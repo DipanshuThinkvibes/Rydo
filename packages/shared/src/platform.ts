@@ -24,8 +24,7 @@ export const ORG_FEATURE_INFO: Record<keyof OrgFeatures, { label: string; hint: 
   campus: { label: 'RYDO Campus', hint: 'School and college buses', module: true, soon: true },
   womenOnly: { label: 'Women-only rides', hint: 'Drivers can offer rides for women only' },
   autoAcceptTeam: { label: 'Auto-accept my team', hint: 'Drivers can auto-accept riders from their department' },
-  costShare: { label: 'Cost-share estimate', hint: 'Show riders an estimated share of fuel cost' },
-};
+  costShare: { label: 'Cost-share estimate', hint: 'Show riders an estimated share of fuel cost' },};
 
 /** Reads the stored JSON safely: unknown keys dropped, missing keys get defaults. */
 export function orgFeatures(raw: unknown): OrgFeatures {
@@ -34,6 +33,48 @@ export function orgFeatures(raw: unknown): OrgFeatures {
 }
 
 const phone = z.string().trim().regex(/^[0-9+\-\s]{7,20}$/, 'Enter a phone number');
+
+/** The company's legal details, collected at onboarding and shown to RYDO staff on the client page. */
+export const orgDetailsSchema = z.object({
+  legalName: z.string().trim().min(2, 'Enter the registered company name').max(160),
+  registrationId: z.string().trim().toUpperCase().min(5, 'Enter the company registration ID (CIN or similar)').max(40),
+  registrationYear: z.number({ message: 'Enter the year the company was registered' }).int().min(1850, 'Check the year').max(new Date().getFullYear(), 'That year is in the future'),
+  pan: z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'Enter a PAN like ABCDE1234F'),
+  gstin: z.string().trim().toUpperCase().regex(/^[0-9]{2}[A-Z0-9]{13}$/, 'Enter a 15-character GSTIN').optional().or(z.literal('').transform(() => undefined)),
+  ownerName: z.string().trim().min(2, "Enter the owner's or director's name").max(100),
+  ownerPhone: phone,
+  registeredAddress: z.string().trim().min(5, 'Enter the registered address').max(300),
+  website: z.string().trim().max(200).optional().or(z.literal('').transform(() => undefined)),
+});
+export type OrgDetails = z.infer<typeof orgDetailsSchema>;
+export const ORG_DETAIL_LABEL: Record<keyof OrgDetails, string> = {
+  legalName: 'Registered name',
+  registrationId: 'Registration ID (CIN)',
+  registrationYear: 'Year registered',
+  pan: 'PAN',
+  gstin: 'GSTIN',
+  ownerName: 'Owner / director',
+  ownerPhone: "Owner's phone",
+  registeredAddress: 'Registered address',
+  website: 'Website',
+};
+
+/**
+ * The onboarding form a company fills from the link RYDO emails (or RYDO staff fill for them). Offices are names and addresses here;
+ * RYDO pins them on the map when it creates the client.
+ */
+export const onboardingFormSchema = z.object({
+  company: z.object({
+    name: z.string().trim().min(2, 'Enter the company name').max(120),
+    emailDomains: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'Enter a domain like acme.com')).min(1, 'Add your work email domain').max(10),
+    employeeCount: z.number({ message: 'Enter how many employees' }).int().min(1).max(1_000_000),
+  }),
+  details: orgDetailsSchema,
+  contact: z.object({ name: z.string().trim().min(2, 'Enter a contact name').max(100), designation: z.string().trim().max(80).optional().or(z.literal('').transform(() => undefined)), email: z.string().trim().toLowerCase().email('Enter a valid email'), phone }),
+  admin: z.object({ name: z.string().trim().min(2, "Enter the admin's name").max(100), email: z.string().trim().toLowerCase().email("Enter the admin's work email") }),
+  offices: z.array(z.object({ name: z.string().trim().min(2, 'Enter the office name').max(100), address: z.string().trim().min(5, 'Enter the office address').max(300) })).min(1, 'Add at least one office').max(20),
+});
+export type OnboardingForm = z.infer<typeof onboardingFormSchema>;
 
 /** One-step client onboarding: company, contact, first admin, offices, rules, features. */
 export const clientSetupSchema = z.object({
@@ -45,12 +86,18 @@ export const clientSetupSchema = z.object({
     password: z.string().min(8).max(200).regex(/[A-Za-z]/).regex(/\d/).optional(),
   }),
   offices: z.array(officeSchema).max(20).default([]),
+  /** Teams (departments) to create with the company. */
+  departments: z.array(z.string().trim().min(1).max(80)).max(50).default([]),
   settings: orgSettingsSchema.partial().default({}),
   features: orgFeaturesSchema.partial().default({}),
   maxEmployees: z.number().int().min(1).max(1_000_000).nullable().default(null),
   /** Licences are issued for every module switched on in `features`. null = no end date. */
   licenseEndsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2027-03-31').nullable().default(null),
   sendWelcome: z.boolean().default(true),
+  /** The company's legal details (from the onboarding form). */
+  details: orgDetailsSchema.partial().default({}),
+  /** The enquiry this client came from: it is marked onboarded. */
+  inquiryId: z.string().uuid().optional(),
 });
 export type ClientSetup = z.infer<typeof clientSetupSchema>;
 
@@ -66,6 +113,7 @@ export const platformUpdateOrgSchema = z.object({
   contactEmail: z.string().trim().toLowerCase().email().nullable().optional(),
   contactPhone: phone.nullable().optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
+  details: orgDetailsSchema.partial().optional(),
 });
 export type PlatformUpdateOrg = z.infer<typeof platformUpdateOrgSchema>;
 

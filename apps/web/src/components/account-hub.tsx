@@ -2,7 +2,6 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { PHOTO_TYPES, type OrgRoleName } from "@rydo/shared";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -51,10 +50,11 @@ export const PERSONA: Record<PersonaKey, { label: string; icon: IconName; band: 
   ORG_ADMIN: { label: "Org admin", icon: "building", band: "from-sky/35 via-sky/10 to-transparent", chip: "bg-[#dbeafe] text-sky", blurb: "You set up and run your company on RYDO.", accent: "bg-[#dbeafe] text-sky" },
   HR_ADMIN: { label: "HR admin", icon: "users", band: "from-orange/30 via-orange/10 to-transparent", chip: "bg-[#ffedd5] text-orange", blurb: "You approve people and keep your team in order.", accent: "bg-[#ffedd5] text-orange" },
   OPS_ADMIN: { label: "Ops admin", icon: "route", band: "from-sky/30 via-lime/15 to-transparent", chip: "bg-[#dbeafe] text-sky", blurb: "You keep daily rides and safety running smoothly.", accent: "bg-[#dbeafe] text-sky" },
+  SUPPORT_AGENT: { label: "Company support", icon: "chat", band: "from-[#FFEDD5]/70 via-lime/20 to-transparent", chip: "bg-[#FFEDD5] text-[#9A3412]", blurb: "You handle your company's support: issues, safety reports and feedback.", accent: "bg-[#FFEDD5] text-[#9A3412]" },
   DRIVER: { label: "Driver", icon: "wheel", band: "from-lime/55 via-lime/20 to-transparent", chip: "bg-lime text-ink", blurb: "You share your seats with colleagues.", accent: "bg-lime text-ink" },
   RIDER: { label: "Rider", icon: "car", band: "from-sky/30 via-lime/15 to-transparent", chip: "bg-surface-2 text-ink", blurb: "You ride to work with colleagues.", accent: "bg-surface-2 text-ink" },
 };
-const ORDER: PersonaKey[] = ["OWNER", "SUPPORT", "ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN", "DRIVER", "RIDER"];
+const ORDER: PersonaKey[] = ["OWNER", "SUPPORT", "ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN", "SUPPORT_AGENT", "DRIVER", "RIDER"];
 
 /** Which personas this person holds right now, most senior first. */
 export function usePersonas(): PersonaKey[] {
@@ -88,18 +88,28 @@ export const useAccount = () => {
 };
 
 /** A titled white card with an icon chip: the one block every account screen is built from. */
-export function Section({ icon, title, sub, children, aside, id }: { icon: IconName; title: string; sub?: string; children: React.ReactNode; aside?: React.ReactNode; id?: string }) {
+export const SECTION_TONE = {
+  neutral: "bg-white/10 text-lime",
+  lime: "bg-lime text-ink",
+  blue: "bg-[#DCE6FF] text-[#1E3A8A]",
+  violet: "bg-[#EDE9FE] text-[#5B21B6]",
+  orange: "bg-[#FFEDD5] text-[#9A3412]",
+} as const;
+
+/** A My account card: a coloured header band (icon, title, note, and anything on the right), then the content. */
+export function Section({ icon, title, sub, children, aside, id, tone = "neutral" }: { icon: IconName; title: string; sub?: string; children: React.ReactNode; aside?: React.ReactNode; id?: string; tone?: keyof typeof SECTION_TONE }) {
   return (
-    <section id={id} className="scroll-mt-28 rounded-[26px] bg-white p-5 shadow-soft sm:p-6">
-      <div className="mb-4 flex flex-wrap items-start gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-surface-2"><Icon name={icon} size={19} /></span>
-        <div className="min-w-0 flex-1">
+    <section id={id} className="scroll-mt-28 overflow-hidden rounded-[28px] bg-white shadow-lift ring-1 ring-line">
+      <div className="relative flex flex-wrap items-center gap-4 overflow-hidden bg-ink px-5 py-5 text-white sm:px-6">
+        <span aria-hidden="true" className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-lime/20 blur-3xl" />
+        <span className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${SECTION_TONE[tone]}`}><Icon name={icon} size={20} /></span>
+        <div className="relative min-w-0 flex-1">
           <h2 className="text-lg font-extrabold leading-tight">{title}</h2>
-          {sub && <p className="mt-0.5 text-sm text-muted">{sub}</p>}
+          {sub && <p className="mt-0.5 text-sm text-[#B8C2D6]">{sub}</p>}
         </div>
         {aside}
       </div>
-      <div className="flex flex-col gap-4">{children}</div>
+      <div className="flex flex-col gap-4 p-5 sm:p-6">{children}</div>
     </section>
   );
 }
@@ -107,7 +117,6 @@ export function Section({ icon, title, sub, children, aside, id }: { icon: IconN
 /** Identity header and tabs shared by Profile, Preferences, Security, Safety and Role. Tabs depend on who you are. */
 export function AccountFrame({ children }: { children: React.ReactNode }) {
   const { me, org, reload } = useSession();
-  const path = usePathname();
   const personas = usePersonas();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [emailState, setEmailState] = useState<EmailState | null>(null);
@@ -165,15 +174,6 @@ export function AccountFrame({ children }: { children: React.ReactNode }) {
   const persona = main ? PERSONA[main] : null;
   const name = profile?.name ?? me?.user.name ?? me?.user.email ?? "";
 
-  const roleTab = personas.some((p) => p === "ORG_ADMIN" || p === "HR_ADMIN" || p === "OPS_ADMIN") ? "Admin tools" : main === "OWNER" ? "RYDO owner" : main === "DRIVER" ? "Driving" : "My rides";
-  const tabs: { href: string; label: string; icon: IconName; show: boolean }[] = [
-    { href: "/account", label: "Profile", icon: "user", show: true },
-    { href: "/settings", label: "Preferences", icon: "settings", show: true },
-    { href: "/settings/security", label: "Security", icon: "shield", show: true },
-    { href: "/settings/safety", label: "Safety & privacy", icon: "alert", show: !!org && !personas.some((p) => p === "ORG_ADMIN" || p === "HR_ADMIN" || p === "OPS_ADMIN") },
-    { href: "/settings/role", label: roleTab, icon: persona?.icon ?? "car", show: personas.length > 0 },
-  ];
-  const active = (href: string) => (href === "/settings" ? path === "/settings" : path === href);
 
   return (
     <AccountCtx.Provider value={ctx}>
@@ -202,6 +202,7 @@ export function AccountFrame({ children }: { children: React.ReactNode }) {
                 )}
               </div>
               <div className="min-w-0 flex-1 pb-1">
+                {org?.employeeCode && <p className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1 text-xs font-extrabold tracking-wider text-lime"><Icon name="badge" size={12} /> Employee ID {org.employeeCode}</p>}
                 <h1 className="truncate text-2xl font-extrabold sm:text-3xl">{name}</h1>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
                   <span className="truncate">{me?.user.email}</span>
@@ -244,14 +245,7 @@ export function AccountFrame({ children }: { children: React.ReactNode }) {
             {photoMsg && <p role="alert" className={`text-sm font-bold ${photoMsg.tone === "error" ? "text-danger" : "text-success"}`}>{photoMsg.text}</p>}
           </div>
 
-          <nav aria-label="Account sections" className="no-scrollbar flex gap-1 overflow-x-auto border-t border-line px-3 sm:px-6">
-            {tabs.filter((t) => t.show).map((t) => (
-              <Link key={t.href} href={t.href} aria-current={active(t.href) ? "page" : undefined} className={`relative inline-flex shrink-0 items-center gap-2 px-3.5 py-3.5 text-sm font-extrabold transition-colors ${active(t.href) ? "text-ink" : "text-muted hover:text-ink"}`}>
-                <Icon name={t.icon} size={16} /> {t.label}
-                {active(t.href) && <span className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-lime" />}
-              </Link>
-            ))}
-          </nav>
+          {/* The sections (profile, password, security…) are in the side menu under My account, not repeated here. */}
         </header>
 
         {children}

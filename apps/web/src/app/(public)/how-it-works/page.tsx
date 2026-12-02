@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PublicHero } from "@/components/legal";
 import Link from "next/link";
 
 export const metadata: Metadata = { title: "How it works" };
@@ -36,10 +37,10 @@ function Steps({ title, steps }: { title: string; steps: string[][] }) {
 
 export default function HowItWorks() {
   return (
-    <div className="mx-auto max-w-5xl px-4 py-14 sm:px-8">
-      <h1 className="text-4xl font-extrabold">How RYDO works</h1>
-      <p className="mt-3 max-w-2xl text-muted">One account, two ways to use it. You can ride, drive, or both.</p>
-      <div className="mt-10 grid gap-10 lg:grid-cols-2">
+    <>
+    <PublicHero eyebrow="How it works" title="How RYDO works" intro="One account, two ways to use it. You can ride, drive, or both." />
+    <div className="mx-auto max-w-5xl px-4 py-12 sm:px-8">
+      <div className="grid gap-10 lg:grid-cols-2">
         <Steps title="As a rider" steps={rider} />
         <Steps title="As a driver" steps={driver} />
       </div>
@@ -49,5 +50,6 @@ export default function HowItWorks() {
         <Link href="/sign-up" className="mt-5 inline-flex h-11 items-center rounded-2xl bg-lime px-5 font-extrabold text-ink">Get started</Link>
       </div>
     </div>
+    </>
   );
 }

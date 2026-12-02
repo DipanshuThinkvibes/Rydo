@@ -9,7 +9,7 @@ import { Button, Input, Notice, Select } from "@/components/ui";
 
 /** The employee details form: used by sign-up (then HR approves) and by an HR invite link (account made straight away). */
 /** Step 2: the employee's details. */
-export function DetailsStep({ company, initial, onBack, onSubmit, viaGoogle, withPassword = false, submitLabel, heading = "Your details" }: { company: CompanyInfo; initial: EmployeeDetails; onBack?: () => void; onSubmit: (d: EmployeeDetails, password: string) => Promise<void>; viaGoogle: boolean; /** Ask for a password too (invite-link form: the account is created straight away). */ withPassword?: boolean; submitLabel?: string; heading?: string }) {
+export function DetailsStep({ company, initial, onBack, onSubmit, viaGoogle, withPassword = false, submitLabel, heading = "Your details", byAdmin = false }: { company: CompanyInfo; initial: EmployeeDetails; onBack?: () => void; onSubmit: (d: EmployeeDetails, password: string) => Promise<void>; viaGoogle: boolean; /** Ask for a password too (invite-link form: the account is created straight away). */ withPassword?: boolean; submitLabel?: string; heading?: string; /** HR fills the form for someone else (adding a support person): wording speaks about "them". */ byAdmin?: boolean }) {
   const [d, setD] = useState(initial);
   const [consent, setConsent] = useState(false);
   const [password, setPassword] = useState("");
@@ -66,11 +66,11 @@ export function DetailsStep({ company, initial, onBack, onSubmit, viaGoogle, wit
     <form onSubmit={submit} noValidate className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-extrabold">{heading}</h1>
-        <p className="mt-1.5 text-sm text-muted">Registering with <b>{company.name}</b>.{onBack && <> <button type="button" onClick={onBack} className="font-extrabold text-ink underline">Change company</button></>}</p>
+        <p className="mt-1.5 text-sm text-muted">{byAdmin ? <>Adding to <b>{company.name}</b>.</> : <>Registering with <b>{company.name}</b>.</>}{onBack && <> <button type="button" onClick={onBack} className="font-extrabold text-ink underline">Change company</button></>}</p>
       </div>
 
       <fieldset className="flex flex-col gap-4">
-        <legend className="mb-1 text-xs font-extrabold uppercase tracking-[2px] text-muted">About you</legend>
+        <legend className="mb-1 text-xs font-extrabold uppercase tracking-[2px] text-muted">{byAdmin ? "About them" : "About you"}</legend>
         <Input label="Full name" autoComplete="name" placeholder="As on your ID" {...field("fullName")} />
         {viaGoogle ? (
           <div className="flex flex-col gap-1.5">
@@ -152,7 +152,11 @@ export function DetailsStep({ company, initial, onBack, onSubmit, viaGoogle, wit
       <div className="flex flex-col gap-1.5">
         <label className="flex items-start gap-3 text-sm">
           <input id="f-consent" type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#0B1426]" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>I confirm these details are correct, and I agree to the <Link href="/terms" className="font-extrabold underline">terms</Link> and <Link href="/privacy" className="font-extrabold underline">privacy policy</Link>.</span>
+          {byAdmin ? (
+            <span>I confirm these details are correct and this person knows they are being added to RYDO (<Link href="/privacy" className="font-extrabold underline">privacy policy</Link>).</span>
+          ) : (
+            <span>I confirm these details are correct, and I agree to the <Link href="/terms" className="font-extrabold underline">terms</Link> and <Link href="/privacy" className="font-extrabold underline">privacy policy</Link>.</span>
+          )}
         </label>
         {errors.consent && <span className="text-sm font-semibold text-danger">{errors.consent}</span>}
       </div>

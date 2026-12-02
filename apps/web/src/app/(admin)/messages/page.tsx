@@ -48,7 +48,7 @@ export default function MessagesPage() {
   }, [org, fetchRows]);
 
   return (
-    <section className="flex max-w-3xl flex-col gap-5">
+    <section className="flex max-w-5xl flex-col gap-5">
       <PageHeader title="Messages" sub="Chat opens when a seat is confirmed, between the driver and that rider only. It closes when the ride ends." />
       {error && <Notice tone="error">{error}</Notice>}
       {!rows && !error && <Skeleton className="h-24" />}
@@ -57,11 +57,11 @@ export default function MessagesPage() {
           Once a driver accepts your seat, or a rider books your ride, you can message each other here.
         </EmptyState>
       )}
-      <div className="flex flex-col gap-3">
+      <div className="grid gap-3 md:grid-cols-2">
         {rows?.map((r) => (
           <Link key={`${r.role}-${r.rideId}`} href={`/messages/${r.rideId}`}>
-            <Card className="flex items-center gap-4 transition-shadow hover:shadow-lift">
-              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-2"><Icon name="chat" /></span>
+            <Card className={`flex items-center gap-4 transition-all hover:-translate-y-0.5 hover:shadow-lift ${r.unread > 0 ? "ring-2 ring-lime" : ""}`}>
+              <span className={`flex h-12 w-12 items-center justify-center rounded-2xl ${r.unread > 0 ? "bg-lime text-ink" : "bg-ink text-lime"}`}><Icon name="chat" /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-extrabold">{r.title}</span>
                 <span className="block text-sm text-muted">{fmtWhen(r.when)} · {r.sub}</span>

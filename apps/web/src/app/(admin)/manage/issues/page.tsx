@@ -46,7 +46,7 @@ function IssueCard({ i, onChanged, readOnly }: { i: Issue; onChanged: () => void
   }
 
   return (
-    <Card className="flex flex-col gap-2">
+    <Card className="flex flex-col gap-2 border-l-4 border-l-lime transition-shadow hover:shadow-lift">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-extrabold">{i.categoryLabel}</span>
         <Badge tone={ISSUE_TONE[i.status]}>{i.status.replace("_", " ").toLowerCase()}</Badge>

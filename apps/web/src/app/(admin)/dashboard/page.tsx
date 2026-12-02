@@ -5,8 +5,8 @@ import Link from "next/link";
 import { api, apiWithMeta } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fmtWhen } from "@/lib/format";
-import { Badge, Card, PageHeader, Skeleton } from "@/components/ui";
-import { Icon, type IconName } from "@/components/icons";
+import { Badge, Skeleton } from "@/components/ui";
+import { Icon } from "@/components/icons";
 
 interface Booking { id: string; status: string; ride: { id: string; departAt: string; status: string; from: string; to: string; driverName: string } }
 interface Driving { id: string; originLabel: string; destinationLabel: string; departAt: string; seatsBooked: number; seatsTotal: number; status: string; pendingRequests: number }
@@ -15,29 +15,16 @@ interface Data {
   driving: Driving[];
   unreadChat: number;
   unreadNotices: number;
-  openSurveys: number;
+  stats: { key: string; label: string; value: number | string }[];
+  week: { date: string; status: string | null; toOffice: { state: string }; toHome: { state: string } }[];
 }
 
 const LIVE = ["SCHEDULED", "FULL", "IN_PROGRESS"];
 
-function Tile({ href, icon, label, value, hint }: { href: string; icon: IconName; label: string; value: number | string; hint?: string }) {
-  return (
-    <Link href={href}>
-      <Card className="flex h-full items-center gap-4 transition-shadow hover:shadow-lift">
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-surface-2"><Icon name={icon} /></span>
-        <span>
-          <span className="block text-2xl font-extrabold leading-none">{value}</span>
-          <span className="mt-1 block text-sm font-bold">{label}</span>
-          {hint && <span className="block text-xs text-muted">{hint}</span>}
-        </span>
-      </Card>
-    </Link>
-  );
-}
 
 /** Home for employees: your next ride, what needs attention, and the usual things to do. */
 export default function DashboardPage() {
-  const { me, org, isAdmin, features } = useSession();
+  const { me, org, features } = useSession();
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -48,10 +35,11 @@ export default function DashboardPage() {
       api<Driving[]>("GET", "/rides/driving").catch(() => [] as Driving[]),
       api<{ total: number }>("GET", "/me/chat/unread").catch(() => ({ total: 0 })),
       apiWithMeta<unknown[], { unread: number }>("GET", "/me/notifications").catch(() => ({ data: [], meta: { unread: 0 } })),
-      api<{ answered: boolean }[]>("GET", "/me/surveys").catch(() => []),
+      api<{ tiles: Data["stats"] }>("GET", "/me/highlights").catch(() => ({ tiles: [] as Data["stats"] })),
+      api<Data["week"]>("GET", "/me/commute?days=7").catch(() => [] as Data["week"]),
     ]).then(
-      ([bookings, driving, chat, notices, surveys]) =>
-        setData({ bookings, driving, unreadChat: chat.total, unreadNotices: notices.meta.unread, openSurveys: surveys.filter((s) => !s.answered).length }),
+      ([bookings, driving, chat, notices, hl, week]) =>
+        setData({ bookings, driving, unreadChat: chat.total, unreadNotices: notices.meta.unread, stats: hl.tiles.slice(0, 4), week }),
       () => setFailed(true),
     );
   }, [org]);
@@ -66,75 +54,148 @@ export default function DashboardPage() {
   const next = upcoming[0];
   const pendingRequests = data?.driving.reduce((n, r) => n + (LIVE.includes(r.status) ? r.pendingRequests : 0), 0) ?? 0;
 
+  const hour = new Date().getHours();
+  const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const todayLabel = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+  const actions = [
+    ...(features.share
+      ? [
+          { href: "/ride", icon: "search" as const, label: "Find a ride", hint: "Colleagues going your way", tone: "bg-ink text-white", tile: "bg-white/10 text-lime" },
+          { href: "/drive", icon: "wheel" as const, label: "Offer a ride", hint: "Share your empty seats", tone: "bg-lime text-ink", tile: "bg-ink/10" },
+          { href: "/commute", icon: "calendar" as const, label: "Plan my week", hint: "Book your ride days", tone: "bg-white", tile: "bg-[#DCE6FF] text-[#1E3A8A]" },
+        ]
+      : []),
+    { href: "/issues", icon: "flag" as const, label: "Report an issue", hint: "Tell HR what went wrong", tone: "bg-white", tile: "bg-[#FFEDD5] text-[#9A3412]" },
+  ];
+  const weekTone = (st: string | null) => (st === "OFFICE" ? "bg-ink text-white" : st === "WFH" || st === "LEAVE" ? "bg-[#FFEDD5] text-[#9A3412]" : "bg-surface text-muted");
+
   return (
-    <section className="flex max-w-5xl flex-col gap-6">
-      <PageHeader title={first ? `Hi, ${first}` : "Dashboard"} sub={org ? `${org.organization.name} · here is what needs your attention` : undefined} />
+    <section className="flex max-w-6xl flex-col gap-6">
+      {/* Hero: greeting, where to, and your numbers */}
+      <div className="relative animate-rise overflow-hidden rounded-[30px] bg-ink p-6 text-white shadow-lift sm:p-8">
+        <span aria-hidden="true" className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-lime/20 blur-3xl" />
+        <span aria-hidden="true" className="pointer-events-none absolute -bottom-28 left-1/4 h-64 w-64 rounded-full bg-[#2563eb]/25 blur-3xl" />
+        <div className="relative flex flex-wrap items-end justify-between gap-6">
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold uppercase tracking-[3px] text-lime">{todayLabel}</p>
+            <h1 className="mt-2 text-3xl font-extrabold sm:text-4xl">{hello}{first ? `, ${first}` : ""}</h1>
+            <p className="mt-1 text-[#B8C2D6]">{org ? `${org.organization.name} · ride to work with your colleagues` : ""}</p>
+          </div>
+          {features.share && (
+            <Link href="/ride" className="group flex w-full max-w-md items-center gap-3 rounded-2xl bg-white p-2 pl-4 text-ink shadow-lift transition-transform hover:-translate-y-0.5 sm:w-auto sm:min-w-[340px]">
+              <Icon name="search" size={18} className="text-muted" />
+              <span className="flex-1 text-sm font-bold text-muted">Where are you going?</span>
+              <span className="flex h-10 items-center rounded-xl bg-lime px-4 text-sm font-extrabold">Find a ride</span>
+            </Link>
+          )}
+        </div>
+        {data && data.stats.length > 0 && (
+          <div className="relative mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {data.stats.map((t) => (
+              <div key={t.key} className="rounded-2xl bg-white/[.06] p-4 ring-1 ring-white/10">
+                <span className="block text-2xl font-extrabold tabular-nums">{t.value}</span>
+                <span className="text-xs font-bold text-[#B8C2D6]">{t.label}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {failed && <p className="text-sm text-danger">Could not load your dashboard. Try again in a moment.</p>}
-      {!data && !failed && <Skeleton className="h-40" />}
+
+      <nav aria-label="Quick actions" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {actions.map((q, i) => (
+          <Link key={q.href} href={q.href} style={{ animationDelay: `${i * 50}ms` }} className={`group flex animate-rise items-center gap-3 rounded-[22px] p-4 shadow-soft ring-1 ring-line/60 transition-all hover:-translate-y-0.5 hover:shadow-lift ${q.tone}`}>
+            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${q.tile}`}><Icon name={q.icon} size={20} /></span>
+            <span className="min-w-0"><span className="block font-extrabold">{q.label}</span><span className={`block truncate text-xs ${q.tone.includes("text-white") ? "text-[#B8C2D6]" : "text-muted"}`}>{q.hint}</span></span>
+          </Link>
+        ))}
+      </nav>
+
+      {!data && !failed && <Skeleton className="h-48" />}
 
       {data && (
-        <>
-          {next ? (
-            <Card className="flex flex-col gap-3 bg-ink text-white">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="lime">Next ride</Badge>
-                <Badge tone="neutral">{next.role}</Badge>
-                {next.status === "IN_PROGRESS" && <Badge tone="success" dot>live now</Badge>}
-                <span className="ml-auto text-sm text-[#B8C2D6]">{fmtWhen(next.at)}</span>
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div className="flex flex-col gap-4">
+            {next ? (
+              <div className="relative flex flex-col gap-4 overflow-hidden rounded-[26px] bg-gradient-to-br from-ink to-[#16233F] p-6 text-white shadow-lift">
+                <span aria-hidden="true" className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-lime/20 blur-3xl" />
+                <div className="relative flex flex-wrap items-center gap-2">
+                  <Badge tone="lime">Your next ride</Badge>
+                  <Badge tone="neutral">{next.role}</Badge>
+                  {next.status === "IN_PROGRESS" && <Badge tone="success" dot>live now</Badge>}
+                  <span className="ml-auto text-sm font-bold text-lime">{fmtWhen(next.at)}</span>
+                </div>
+                <div className="relative flex items-stretch gap-4">
+                  <span className="flex flex-col items-center py-1"><span className="h-3 w-3 rounded-full border-[3px] border-white" /><span className="my-1 w-0.5 flex-1 bg-white/25" /><span className="h-3 w-3 rounded-sm bg-lime" /></span>
+                  <span className="flex min-w-0 flex-col justify-between gap-3">
+                    <span className="truncate text-lg font-extrabold">{next.from}</span>
+                    <span className="truncate text-lg font-extrabold">{next.to}</span>
+                  </span>
+                </div>
+                <p className="relative text-sm text-[#B8C2D6]">{next.sub}</p>
+                <div className="relative flex flex-wrap gap-2">
+                  <Link href={next.href} className="inline-flex h-11 items-center rounded-2xl bg-lime px-5 text-sm font-extrabold text-ink">{next.status === "IN_PROGRESS" ? "Open live trip" : "View ride"}</Link>
+                  <Link href={`/messages/${next.rideId}`} className="inline-flex h-11 items-center rounded-2xl border-[1.5px] border-white/25 px-5 text-sm font-extrabold">Messages</Link>
+                </div>
               </div>
-              <p className="text-2xl font-extrabold">{next.from} → {next.to}</p>
-              <p className="text-sm text-[#B8C2D6]">{next.sub}</p>
-              <div className="flex flex-wrap gap-2">
-                <Link href={next.href} className="inline-flex h-10 items-center rounded-2xl bg-lime px-5 text-sm font-extrabold text-ink">{next.status === "IN_PROGRESS" ? "Open live trip" : "View ride"}</Link>
-                <Link href={`/messages/${next.rideId}`} className="inline-flex h-10 items-center rounded-2xl border-[1.5px] border-white/30 px-5 text-sm font-extrabold">Messages</Link>
+            ) : (
+              <div className="flex flex-col items-start gap-4 rounded-[26px] bg-white p-6 shadow-soft ring-1 ring-line/60 sm:flex-row sm:items-center">
+                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-3xl bg-lime/40"><Icon name="car" size={28} /></span>
+                <span className="min-w-0 flex-1"><span className="block text-xl font-extrabold">No ride planned yet</span><span className="text-sm text-muted">Find a colleague going your way, or offer your own empty seats.</span></span>
+                {features.share && <div className="flex gap-2"><Link href="/ride" className="inline-flex h-11 items-center rounded-2xl bg-ink px-5 text-sm font-extrabold text-white">Find a ride</Link><Link href="/drive" className="inline-flex h-11 items-center rounded-2xl bg-surface-2 px-5 text-sm font-extrabold">Offer</Link></div>}
               </div>
-            </Card>
-          ) : (
-            <Card className="flex flex-wrap items-center gap-4">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-2"><Icon name="car" /></span>
-              <span className="min-w-0 flex-1"><span className="block text-lg font-extrabold">No ride planned yet</span><span className="text-sm text-muted">Find a colleague going your way, or offer your own seats.</span></span>
-              {features.share && <Link href="/ride" className="inline-flex h-11 items-center rounded-2xl bg-ink px-5 text-sm font-extrabold text-white">Find a ride</Link>}
-            </Card>
-          )}
+            )}
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Tile href="/messages" icon="chat" label="Unread messages" value={data.unreadChat} />
-            <Tile href="/notifications" icon="bell" label="New notifications" value={data.unreadNotices} />
-            <Tile href="/surveys" icon="clipboard" label="Surveys to answer" value={data.openSurveys} />
-            <Tile href="/drive" icon="wheel" label="Seat requests" value={pendingRequests} hint="waiting for your answer" />
+            {upcoming.length > 1 && (
+              <div className="flex flex-col gap-2 rounded-[26px] bg-white p-5 shadow-soft ring-1 ring-line/60">
+                <h2 className="flex items-center gap-2 font-extrabold"><Icon name="clock" size={16} /> Coming up</h2>
+                {upcoming.slice(1, 5).map((u) => (
+                  <Link key={u.key} href={u.href} className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface px-3 py-2.5 transition-colors hover:bg-surface-2">
+                    <Badge tone="neutral">{u.role}</Badge>
+                    <span className="min-w-0 flex-1 truncate text-sm font-extrabold">{u.from} → {u.to}</span>
+                    <span className="text-xs font-bold text-muted">{fmtWhen(u.at)}</span>
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
 
-          {upcoming.length > 1 && (
-            <div className="flex flex-col gap-2">
-              <h2 className="text-lg font-extrabold">Coming up</h2>
-              {upcoming.slice(1, 5).map((u) => (
-                <Link key={u.key} href={u.href}>
-                  <Card className="flex flex-wrap items-center gap-3 py-3 transition-shadow hover:shadow-lift">
-                    <Badge tone="neutral">{u.role}</Badge>
-                    <span className="min-w-0 flex-1 truncate font-extrabold">{u.from} → {u.to}</span>
-                    <span className="text-sm text-muted">{fmtWhen(u.at)}</span>
-                  </Card>
+          <div className="flex flex-col gap-4">
+            {features.share && data.week.length > 0 && (
+              <Link href="/commute" className="flex flex-col gap-3 rounded-[26px] bg-white p-5 shadow-soft ring-1 ring-line/60 transition-shadow hover:shadow-lift">
+                <span className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 font-extrabold"><Icon name="calendar" size={16} /> My week</span><span className="text-xs font-bold text-muted underline">Plan</span></span>
+                <span className="grid grid-cols-7 gap-1.5">
+                  {data.week.map((d) => {
+                    const dt = new Date(`${d.date}T12:00:00Z`);
+                    const ride = [d.toOffice.state, d.toHome.state].includes("BOOKED");
+                    return (
+                      <span key={d.date} className={`relative flex flex-col items-center gap-0.5 rounded-2xl py-2 ${weekTone(d.status)}`}>
+                        <span className="text-[10px] font-extrabold uppercase opacity-80">{dt.toLocaleDateString("en-IN", { weekday: "short" }).slice(0, 2)}</span>
+                        <span className="text-sm font-extrabold">{dt.getUTCDate()}</span>
+                        {ride && <span className="h-1.5 w-1.5 rounded-full bg-lime" />}
+                      </span>
+                    );
+                  })}
+                </span>
+                <span className="text-xs text-muted">Dark = ride day · orange = leave · lime dot = ride booked</span>
+              </Link>
+            )}
+            <div className="grid grid-cols-3 gap-3">
+              {[
+                { href: "/messages", icon: "chat" as const, v: data.unreadChat, k: "messages" },
+                { href: "/notifications", icon: "bell" as const, v: data.unreadNotices, k: "notifications" },
+                { href: "/drive", icon: "wheel" as const, v: pendingRequests, k: "seat requests" },
+              ].map((t) => (
+                <Link key={t.k} href={t.href} className="flex flex-col items-center gap-1 rounded-[22px] bg-white p-4 text-center shadow-soft ring-1 ring-line/60 transition-all hover:-translate-y-0.5 hover:shadow-lift">
+                  <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${t.v ? "bg-lime" : "bg-surface-2"}`}><Icon name={t.icon} size={18} /></span>
+                  <span className="text-2xl font-extrabold tabular-nums">{t.v}</span>
+                  <span className="text-[11px] font-bold text-muted">new {t.k}</span>
                 </Link>
               ))}
             </div>
-          )}
-
-          <div className="flex flex-col gap-2">
-            <h2 className="text-lg font-extrabold">Quick actions</h2>
-            <div className="flex flex-wrap gap-2">
-              {features.share && (
-                <>
-                  <Link href="/ride" className="inline-flex h-11 items-center gap-2 rounded-2xl bg-ink px-5 text-sm font-extrabold text-white"><Icon name="search" size={16} /> Find a ride</Link>
-                  <Link href="/drive" className="inline-flex h-11 items-center gap-2 rounded-2xl bg-surface-2 px-5 text-sm font-extrabold"><Icon name="wheel" size={16} /> Offer a ride</Link>
-                  <Link href="/commute" className="inline-flex h-11 items-center gap-2 rounded-2xl bg-surface-2 px-5 text-sm font-extrabold"><Icon name="calendar" size={16} /> Plan my week</Link>
-                </>
-              )}
-              <Link href="/safety" className="inline-flex h-11 items-center gap-2 rounded-2xl bg-surface-2 px-5 text-sm font-extrabold"><Icon name="shield" size={16} /> Safety</Link>
-              <Link href="/issues" className="inline-flex h-11 items-center gap-2 rounded-2xl bg-surface-2 px-5 text-sm font-extrabold"><Icon name="flag" size={16} /> Report an issue</Link>
-              {isAdmin && <Link href="/ops" className="inline-flex h-11 items-center gap-2 rounded-2xl bg-lime px-5 text-sm font-extrabold text-ink"><Icon name="route" size={16} /> Admin: today&apos;s rides</Link>}
-            </div>
           </div>
-        </>
+        </div>
       )}
     </section>
   );

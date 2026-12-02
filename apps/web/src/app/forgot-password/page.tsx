@@ -38,10 +38,14 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <main className="flex flex-1 items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-[28px] bg-white p-8 shadow-[0_10px_30px_rgba(11,20,38,.08)]">
+    <main className="relative flex flex-1 items-center justify-center overflow-hidden bg-ink p-4">
+      <span aria-hidden="true" className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-lime/15 blur-3xl" />
+      <span aria-hidden="true" className="pointer-events-none absolute -bottom-32 -left-20 h-96 w-96 rounded-full bg-[#2563eb]/20 blur-3xl" />
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[.07] [background-image:radial-gradient(#fff_1px,transparent_1px)] [background-size:22px_22px]" />
+      <div className="relative w-full max-w-md rounded-[28px] bg-white p-8 shadow-lift">
         <Logo />
-        <h1 className="mt-8 text-2xl font-extrabold">{step === "done" ? "Password changed" : "Reset your password"}</h1>
+        <span aria-hidden="true" className="mt-8 flex h-12 w-12 items-center justify-center rounded-2xl bg-lime text-xl">🔑</span>
+        <h1 className="mt-4 text-2xl font-extrabold">{step === "done" ? "Password changed" : "Reset your password"}</h1>
         {step === "done" ? (
           <div className="mt-4 flex flex-col gap-4">
             <p className="text-sm text-muted">You&apos;ve been signed out everywhere else. Sign in with your new password.</p>

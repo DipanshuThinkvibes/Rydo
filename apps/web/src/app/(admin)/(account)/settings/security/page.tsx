@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, RequestError } from "@/lib/api";
 import { fmtWhenFriendly } from "@/lib/format";
-import { Badge, Button, Input, Notice, Skeleton } from "@/components/ui";
+import { Badge, Button, Notice, Skeleton } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { Section, useAccount, type Msg } from "@/components/account-hub";
+import { useSession } from "@/lib/session";
 
 interface SessionRow {
   id: string;
@@ -36,21 +37,19 @@ function DeviceIcon({ s, size = 18 }: { s: SessionRow; size?: number }) {
 /** Security tab: password, email proof, and a clear picture of where you are signed in. */
 export default function SecurityPage() {
   const { emailState } = useAccount();
+  const { me, org } = useSession();
+  const owner = !org && !!me?.user.isPlatformAdmin && me.user.platformRole !== "SUPPORT";
   const [sessions, setSessions] = useState<SessionRow[] | null>(null);
   const [sMsg, setSMsg] = useState<Msg>();
   const [busy, setBusy] = useState<string | null>(null);
   const [allOthers, setAllOthers] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
   const [moreEarlier, setMoreEarlier] = useState(false);
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const [pwMsg, setPwMsg] = useState<Msg>();
 
   const loadSessions = useCallback(() => api<SessionRow[]>("GET", "/me/sessions").then(setSessions, () => setSessions([])), []);
   useEffect(() => {
-    api<SessionRow[]>("GET", "/me/sessions").then(setSessions, () => setSessions([]));
-  }, []);
+    if (!owner) api<SessionRow[]>("GET", "/me/sessions").then(setSessions, () => setSessions([]));
+  }, [owner]);
 
   async function signOut(id: string | "others") {
     setBusy(id);
@@ -71,25 +70,7 @@ export default function SecurityPage() {
     }
   }
 
-  async function changePassword(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy("pw");
-    setFields({});
-    setPwMsg(undefined);
-    try {
-      await api("POST", "/me/password", { currentPassword: current || undefined, newPassword: next });
-      setCurrent("");
-      setNext("");
-      setPwMsg({ tone: "ok", text: "Password updated." });
-    } catch (err) {
-      if (err instanceof RequestError) {
-        setFields(err.fields ?? {});
-        setPwMsg({ tone: "error", text: err.message });
-      }
-    } finally {
-      setBusy(null);
-    }
-  }
+
 
   const here = sessions?.find((s) => s.current);
   const others = sessions?.filter((s) => !s.current && s.status === "ACTIVE") ?? [];
@@ -97,18 +78,23 @@ export default function SecurityPage() {
   const shownOthers = allOthers ? others : others.slice(0, SHOWN_OTHERS);
   const shownEarlier = moreEarlier ? earlier : earlier.slice(0, SHOWN_EARLIER);
 
+  if (owner)
+    return (
+      <div className="mx-auto grid w-full max-w-3xl gap-5">
+        <Section icon="check" title="Sign-in checks" sub="How your RYDO owner account is protected.">
+          <ul className="flex flex-col gap-2 text-sm">
+            <li className="flex items-center justify-between gap-2 rounded-2xl bg-surface p-3"><span className="font-extrabold">Email verified</span><Badge tone={emailState?.verified ? "success" : "warning"}>{emailState?.verified ? "Yes" : "Not yet"}</Badge></li>
+            <li className="flex items-center justify-between gap-2 rounded-2xl bg-surface p-3"><span className="font-extrabold">Email code sign-in</span><Badge tone="success">On</Badge></li>
+            <li className="flex items-center justify-between gap-2 rounded-2xl bg-surface p-3"><span className="font-extrabold">Website sign-in ends after</span><Badge tone="neutral">2 hours without use</Badge></li>
+          </ul>
+          {!emailState?.verified && <p className="text-xs text-muted">Verify your email on Edit profile to complete this.</p>}
+        </Section>
+      </div>
+    );
+
   return (
     <div className="grid gap-5 lg:grid-cols-5">
       <div className="flex flex-col gap-5 lg:col-span-2">
-        <Section icon="shield" title="Password" sub="Use at least 8 characters with a letter and a number.">
-          <form onSubmit={changePassword} className="flex flex-col gap-3">
-            <Input id="current" label="Current password" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} error={fields.currentPassword} />
-            <Input id="next" label="New password" type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} error={fields.newPassword} />
-            <p className="text-xs text-muted">Never set a password? Leave the current one empty.</p>
-            {pwMsg && <Notice tone={pwMsg.tone}>{pwMsg.text}</Notice>}
-            <Button type="submit" loading={busy === "pw"} className="self-start">Save password</Button>
-          </form>
-        </Section>
 
         <Section icon="check" title="Sign-in checks">
           <ul className="flex flex-col gap-2 text-sm">

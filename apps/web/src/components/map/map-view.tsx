@@ -26,6 +26,8 @@ export interface MapMarker {
   label?: string;
   title?: string;
   active?: boolean;
+  /** The person can drag this pin to a new spot (see onMarkerMove). */
+  draggable?: boolean;
 }
 export interface MapRoute {
   id: string;
@@ -47,6 +49,8 @@ interface Props {
   /** Keep the map centred on this vehicle as it moves. */
   followId?: string | null;
   onSelect?: (id: string) => void;
+  /** A draggable pin was dropped at a new spot. */
+  onMarkerMove?: (id: string, at: LatLng) => void;
   gesture?: "cooperative" | "greedy";
   className?: string;
   children?: React.ReactNode;
@@ -54,19 +58,19 @@ interface Props {
 
 type Drawn = { lines: google.maps.Polyline[]; pins: google.maps.marker.AdvancedMarkerElement[]; timer?: ReturnType<typeof setInterval> };
 
-export function MapView({ routes = [], markers = [], focusId = null, vehicles = [], followId = null, onSelect, gesture = "cooperative", className = "", children }: Props) {
+export function MapView({ routes = [], markers = [], focusId = null, vehicles = [], followId = null, onSelect, onMarkerMove, gesture = "cooperative", className = "", children }: Props) {
   const cars = useRef(new Map<string, { pin: google.maps.marker.AdvancedMarkerElement; el: HTMLElement; from: LatLng; to: LatLng; cur: LatLng; t0: number }>());
   const raf = useRef<number | null>(null);
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
   const Pin = useRef<typeof google.maps.marker.AdvancedMarkerElement | null>(null);
   const drawn = useRef<Drawn>({ lines: [], pins: [] });
-  const latest = useRef({ routes, markers, onSelect, focusId });
+  const latest = useRef({ routes, markers, onSelect, onMarkerMove, focusId });
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const gestureRef = useRef(gesture);
 
   useEffect(() => {
-    latest.current = { routes, markers, onSelect, focusId };
+    latest.current = { routes, markers, onSelect, onMarkerMove, focusId };
   });
 
   // Create the map once.
@@ -154,8 +158,17 @@ export function MapView({ routes = [], markers = [], focusId = null, vehicles = 
     }
 
     for (const p of ms) {
-      const pin = new PinCtor({ map: m, position: p.at, content: pinElement(p), title: p.title ?? p.label ?? "", zIndex: p.active ? 1000 : kindZ[p.kind], gmpClickable: !!latest.current.onSelect });
+      const pin = new PinCtor({ map: m, position: p.at, content: pinElement(p), title: p.title ?? p.label ?? "", zIndex: p.active ? 1000 : kindZ[p.kind], gmpClickable: !!latest.current.onSelect || !!p.draggable, gmpDraggable: !!p.draggable });
       pin.addEventListener("gmp-click", () => latest.current.onSelect?.(p.id));
+      if (p.draggable) {
+        pin.addListener("dragend", () => {
+          const at = pin.position;
+          if (!at) return;
+          const lat = typeof (at as google.maps.LatLng).lat === "function" ? (at as google.maps.LatLng).lat() : (at as google.maps.LatLngLiteral).lat;
+          const lng = typeof (at as google.maps.LatLng).lng === "function" ? (at as google.maps.LatLng).lng() : (at as google.maps.LatLngLiteral).lng;
+          latest.current.onMarkerMove?.(p.id, { lat, lng });
+        });
+      }
       d.pins.push(pin);
     }
   }, [state, drawKey]);

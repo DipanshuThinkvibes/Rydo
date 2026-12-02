@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { OrgRoleName } from "@rydo/shared";
@@ -13,7 +13,7 @@ import { NotificationsBell } from "@/components/notifications-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { PhotoGate } from "@/components/photo-gate";
 
-type NavItem = { href: string; label: string; icon: IconName; /** For employee accounts (riders and drivers) only: admin accounts do not see it. */ employee?: boolean; /** Also for the RYDO Support team (safety work), not only the Super Admin. */ staff?: boolean; member?: boolean; orgOnly?: boolean; platformOnly?: boolean; exact?: boolean; roles?: OrgRoleName[] };
+type NavItem = { href: string; label: string; icon: IconName; /** For employee accounts (riders and drivers) only: admin accounts do not see it. */ employee?: boolean; /** Also for the RYDO Support team (safety work), not only the Super Admin. */ staff?: boolean; member?: boolean; orgOnly?: boolean; platformOnly?: boolean; exact?: boolean; roles?: OrgRoleName[]; /** RYDO Support staff only (not the Super Admin). */ supportOnly?: boolean; /** The RYDO Super Admin only. */ ownerOnly?: boolean; /** Hidden for the RYDO Super Admin. */ notOwner?: boolean; /** A small menu that opens under this item. */ children?: { href: string; label: string; icon: IconName; notOwner?: boolean; employeeOnly?: boolean }[] };
 const groups: { title?: string; items: NavItem[] }[] = [
   {
     items: [
@@ -21,7 +21,7 @@ const groups: { title?: string; items: NavItem[] }[] = [
       { href: "/ride", label: "Find a ride", icon: "search", member: true, employee: true },
       { href: "/trips", label: "My trips", icon: "ticket", member: true, employee: true },
       { href: "/commute", label: "My week", icon: "calendar", member: true, employee: true },
-      { href: "/places", label: "Saved places", icon: "locate", member: true, employee: true },
+      { href: "/places", label: "Saved addresses", icon: "locate", member: true, employee: true },
       { href: "/drive", label: "Drive", icon: "wheel", member: true, employee: true },
       { href: "/vehicles", label: "Vehicles", icon: "car", member: true, employee: true, roles: ["DRIVER"] },
       { href: "/messages", label: "Messages", icon: "chat", member: true, employee: true },
@@ -30,42 +30,49 @@ const groups: { title?: string; items: NavItem[] }[] = [
   {
     title: "Help & safety",
     items: [
-      { href: "/safety", orgOnly: true, employee: true, label: "Safety", icon: "shield" },
       { href: "/issues", orgOnly: true, employee: true, label: "Report an issue", icon: "flag" },
-      { href: "/feedback", orgOnly: true, employee: true, label: "Feedback", icon: "star" },
-      { href: "/surveys", orgOnly: true, employee: true, label: "Surveys", icon: "clipboard" },
-      { href: "/notifications", orgOnly: true, label: "Notifications", icon: "bell" },
     ],
   },
   {
     title: "Admin",
     items: [
-      { href: "/ops", label: "Rides", icon: "route", roles: ["ORG_ADMIN", "OPS_ADMIN", "HR_ADMIN"] },
+      { href: "/ops", label: "Rides", icon: "route", roles: ["OPS_ADMIN"] },
       { href: "/employees", label: "Employees", icon: "users", roles: ["ORG_ADMIN", "HR_ADMIN"] },
       { href: "/drivers", label: "Drivers", icon: "badge", roles: ["ORG_ADMIN", "HR_ADMIN"] },
-      { href: "/company", label: "Company", icon: "building", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN"] },
-      { href: "/structure", label: "Offices & teams", icon: "layers", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN"] },
-      { href: "/reports", label: "Reports", icon: "sparkle", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN"] },
-      { href: "/activity", label: "Activity", icon: "clock", roles: ["ORG_ADMIN", "HR_ADMIN"] },
-      { href: "/manage/issues", label: "Issues", icon: "flag", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN"] },
-      { href: "/manage/feedback", label: "Feedback", icon: "star", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN"] },
-      { href: "/manage/surveys", label: "Surveys", icon: "clipboard", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN"] },
+      { href: "/company", label: "Company", icon: "building", roles: ["OPS_ADMIN"] },
+      { href: "/reports", label: "Reports", icon: "sparkle", roles: ["OPS_ADMIN"] },
+      { href: "/manage/issues", label: "Issues", icon: "flag", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN", "SUPPORT_AGENT"] },
+      { href: "/manage/feedback", label: "Feedback", icon: "star", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN", "SUPPORT_AGENT"] },
+      { href: "/manage/surveys", label: "Surveys", icon: "clipboard", roles: ["OPS_ADMIN"] },
       { href: "/manage/announcements", label: "Announcements", icon: "megaphone", roles: ["ORG_ADMIN", "HR_ADMIN"] },
     ],
   },
   {
-    title: "RYDO owner",
+    title: "RYDO team",
     items: [
-      { href: "/platform", label: "Overview", icon: "sparkle", platformOnly: true, exact: true },
       { href: "/platform/clients", label: "Clients", icon: "globe", platformOnly: true },
-      { href: "/platform/licenses", label: "Licences", icon: "badge", platformOnly: true },
-      { href: "/platform/people", label: "People", icon: "users", platformOnly: true, staff: true },
-      { href: "/platform/reports", label: "Reports and safety", icon: "flag", platformOnly: true, staff: true },
-      { href: "/platform/inquiries", label: "Onboarding requests", icon: "clipboard", platformOnly: true },
-      { href: "/platform/activity", label: "Activity", icon: "clock", platformOnly: true },
+      { href: "/platform/inquiries", label: "Enquiries", icon: "clipboard", platformOnly: true },
+      { href: "/platform/people", label: "People", icon: "users", supportOnly: true },
+      { href: "/platform/reports", label: "Reports and safety", icon: "flag", supportOnly: true },
     ],
   },
-  { items: [{ href: "/account", label: "My account", icon: "user" }, { href: "/settings", label: "Settings", icon: "settings" }] },
+  {
+    items: [
+      {
+        href: "/account",
+        label: "My account",
+        icon: "user",
+        children: [
+          { href: "/account", label: "Edit profile", icon: "user" },
+          { href: "/settings/password", label: "Change password", icon: "key" },
+          { href: "/settings/security", label: "Security", icon: "shield" },
+          { href: "/settings/safety", label: "Safety & privacy", icon: "alert", employeeOnly: true },
+          { href: "/settings/calendar", label: "Google Calendar", icon: "calendar", employeeOnly: true },
+          { href: "/settings/role", label: "ROLE", icon: "car", notOwner: true },
+        ],
+      },
+    ],
+  },
 ];
 
 /** Signed-in app frame: menu, header, support banner. Rendered inside a Suspense boundary by (admin)/layout.tsx. */
@@ -90,7 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   const leave = () => signOut().then(() => router.replace("/sign-in"));
 
-  if (!orgs.length && !me.user.isPlatformAdmin) {
+  if (!orgs.length && !me.user.isPlatformAdmin && !me.user.platformRole) {
     return (
       <main className="flex flex-1 items-center justify-center p-4">
         <div className="max-w-md animate-rise rounded-[28px] bg-white p-8 shadow-lift">
@@ -117,7 +124,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         : share.daysLeft !== null && share.daysLeft <= 14 && can("ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN")
           ? { stopped: false, text: `Your company's RYDO Share licence ends in ${Math.max(share.daysLeft, 0)} ${share.daysLeft === 1 ? "day" : "days"}. Contact RYDO to renew it so carpool does not stop.` }
           : null;
-  const visible = (n: NavItem) => (n.employee && isAdmin ? false : n.staff && me.user.platformRole ? true : n.platformOnly ? me.user.isPlatformAdmin : n.member && n.roles ? !!org && !support && features.share && can(...n.roles) : n.orgOnly ? !!org && !support : n.member ? !!org && !support && features.share : n.roles ? can(...n.roles) : true);
+  const owner = me.user.platformRole === "SUPER_ADMIN" || (me.user.isPlatformAdmin && !me.user.platformRole);
+  const visible = (n: NavItem) => (n.ownerOnly ? owner : n.notOwner && owner ? false : n.supportOnly ? me.user.platformRole === "SUPPORT" : n.employee && isAdmin ? false : n.staff && me.user.platformRole ? true : n.platformOnly ? me.user.isPlatformAdmin : n.member && n.roles ? !!org && !support && features.share && can(...n.roles) : n.orgOnly ? !!org && !support : n.member ? !!org && !support && features.share : n.roles ? can(...n.roles) : true);
+  const accountGroup = groups[groups.length - 1].items.find((n) => n.children);
+  const roleName = isAdmin ? null : can("DRIVER") ? "Driving" : org ? "My rides" : null;
+  const accountItems = (accountGroup?.children ?? [])
+    .filter((c) => !(c.notOwner && owner) && !(c.employeeOnly && (!org || isAdmin)) && !(c.label === "ROLE" && !roleName))
+    .map((c) => (c.label === "ROLE" ? { ...c, label: roleName!, icon: (can("DRIVER") ? "wheel" : "car") as IconName } : c));
+  const personaLabel = owner ? "RYDO owner" : me.user.platformRole === "SUPPORT" ? "RYDO support" : can("ORG_ADMIN") ? "Org admin" : can("HR_ADMIN") ? "HR admin" : can("OPS_ADMIN") ? "Ops admin" : can("SUPPORT_AGENT") ? "Company support" : can("DRIVER") ? "Driver" : org ? "Rider" : "";
   const leaveSupport = () => {
     if (support) api("POST", `/admin/platform/organizations/${support.orgId}/support/end`).catch(() => undefined);
     endSupport();
@@ -132,12 +146,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Link href="/" className="relative w-fit shrink-0"><Logo light /></Link>
         <nav className="no-scrollbar scroll-dark relative -mx-1 flex gap-1 overflow-x-auto px-1 md:mx-0 md:min-h-0 md:flex-1 md:flex-col md:gap-4 md:overflow-y-auto md:overflow-x-hidden md:px-0 md:pr-1" aria-label="Main">
           {groups.map((g, i) => {
-            const items = g.items.filter(visible);
+            const items = g.items.filter(visible).filter((n) => !n.children);
             if (!items.length) return null;
             return (
               <div key={i} className="flex gap-1 md:flex-col">
                 {g.title && <span className="hidden px-3 pb-1 text-[11px] font-extrabold uppercase tracking-[2px] text-[#8F9BB3] md:block">{g.title}</span>}
                 {items.map((n) => {
+                  if (n.children) return null;
                   const active = path === n.href || (!n.exact && path.startsWith(n.href + "/"));
                   return (
                     <Link
@@ -155,16 +170,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             );
           })}
         </nav>
-        <div className="relative hidden shrink-0 items-center gap-3 rounded-2xl bg-white/5 p-3 md:flex">
-          <Avatar name={me.user.name ?? me.user.email} tone="lime" size={36} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-extrabold">{me.user.name}</span>
-            <span className="block truncate text-xs text-[#8F9BB3]">{me.user.email}</span>
-          </span>
-          <button type="button" onClick={leave} aria-label="Sign out" title="Sign out" className="flex h-9 w-9 items-center justify-center rounded-xl text-[#B8C2D6] hover:bg-white/10 hover:text-white">
-            <Icon name="logout" size={18} />
-          </button>
-        </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-40 flex h-16 items-center justify-between gap-3 border-b border-line/80 bg-white/80 px-4 backdrop-blur-xl sm:px-6">
@@ -187,7 +192,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ) : (
             <span className="flex items-center gap-2 text-sm font-extrabold">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface-2"><Icon name="building" size={16} /></span>
-              {org?.organization.name ?? "RYDO platform"}
+              {org?.organization.name ?? (me.user.platformRole === "SUPPORT" ? "RYDO Support" : "RYDO platform")}
             </span>
           )}
           <span className="flex items-center gap-2 text-sm">
@@ -198,8 +203,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
             <ThemeToggle className="h-9 w-9" />
             {(org || me.user.platformRole) && !support && <NotificationsBell />}
-            <span className="md:hidden"><Avatar name={me.user.name ?? me.user.email} size={34} /></span>
-            <Button variant="ghost" className="h-9 md:hidden" onClick={leave}>Sign out</Button>
+            <ProfileMenu name={me.user.name ?? me.user.email} email={me.user.email} persona={personaLabel} company={org?.organization.name ?? null} items={accountItems} path={path} hasPhoto={me.user.hasPhoto !== false} onSignOut={leave} />
           </span>
         </header>
         {support && (
@@ -214,7 +218,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {licenseNote.text}
           </div>
         )}
-        <main id="main" tabIndex={-1} className="flex-1 p-4 outline-none sm:p-6">{me.user.hasPhoto === false && !support ? <PhotoGate name={me.user.name ?? ""} onDone={() => void reload()} onSignOut={leave} /> : isAdmin && EMPLOYEE_PATHS.some((p) => path === p || path.startsWith(p + "/")) ? <AdminAccountNotice home={can("HR_ADMIN", "ORG_ADMIN") ? "/employees" : "/ops"} onSignOut={leave} /> : children}</main>
+        <main id="main" tabIndex={-1} className="flex-1 p-4 outline-none sm:p-6">{me.user.hasPhoto === false && !support && !me.user.platformRole ? <PhotoGate name={me.user.name ?? ""} onDone={() => void reload()} onSignOut={leave} /> : isAdmin && EMPLOYEE_PATHS.some((p) => path === p || path.startsWith(p + "/")) ? <AdminAccountNotice home={can("HR_ADMIN", "ORG_ADMIN") ? "/employees" : "/ops"} onSignOut={leave} /> : children}</main>
       </div>
     </div>
   );
@@ -231,6 +235,73 @@ function AdminAccountNotice({ home, onSignOut }: { home: string; onSignOut: () =
         <Link href={home} className="inline-flex h-11 items-center rounded-2xl bg-ink px-5 text-sm font-extrabold text-white hover:bg-ink-2">Go to my admin tools</Link>
         <button type="button" onClick={onSignOut} className="inline-flex h-11 items-center rounded-2xl bg-surface-2 px-5 text-sm font-extrabold hover:bg-line-strong">Sign out and switch account</button>
       </div>
+    </div>
+  );
+}
+
+/** The avatar at the top right opens your account menu (profile, password, security…) and Sign out, like a ride app. */
+function ProfileMenu({ name, email, persona, company, items, path, hasPhoto, onSignOut }: { name: string; email: string; persona: string; company: string | null; items: { href: string; label: string; icon: IconName }[]; path: string; hasPhoto: boolean; onSignOut: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (hasPhoto) api<{ photoUrl: string | null }>("GET", "/me/photo").then((r) => setPhoto(r.photoUrl), () => undefined);
+  }, [hasPhoto]);
+  // Close on a click outside, on Escape, and when the page changes.
+  useEffect(() => {
+    if (!open) return;
+    const click = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", click);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", click); document.removeEventListener("keydown", key); };
+  }, [open]);
+  const [lastPath, setLastPath] = useState(path);
+  if (lastPath !== path) {
+    setLastPath(path);
+    setOpen(false);
+  }
+
+  return (
+    <div ref={box} className="relative">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Your account" className={`flex items-center gap-2 rounded-full p-0.5 pr-2 transition-all hover:bg-surface-2 ${open ? "bg-surface-2 ring-2 ring-lime" : ""}`}>
+        <Avatar name={name} tone="lime" size={36} photoUrl={photo} />
+        <Icon name="chevronDown" size={16} className={`hidden text-muted transition-transform sm:block ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-12 z-50 w-[300px] animate-rise overflow-hidden rounded-[24px] bg-white shadow-lift ring-1 ring-line">
+          <div className="relative flex items-center gap-3 overflow-hidden bg-ink p-4 text-white">
+            <span aria-hidden="true" className="pointer-events-none absolute -right-10 -top-12 h-32 w-32 rounded-full bg-lime/20 blur-2xl" />
+            <Avatar name={name} tone="lime" size={52} photoUrl={photo} />
+            <span className="relative min-w-0 flex-1">
+              <span className="block truncate text-base font-extrabold">{name}</span>
+              <span className="block truncate text-xs text-[#B8C2D6]">{email}</span>
+              {persona && <span className="mt-1 inline-flex rounded-full bg-lime px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-ink">{persona}{company ? ` · ${company}` : ""}</span>}
+            </span>
+          </div>
+          <ul className="flex flex-col p-2">
+            {items.map((c) => {
+              const active = path === c.href;
+              return (
+                <li key={c.href}>
+                  <Link role="menuitem" href={c.href} className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold transition-colors ${active ? "bg-lime/40" : "hover:bg-surface"}`}>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-2"><Icon name={c.icon} size={17} /></span>
+                    <span className="flex-1">{c.label}</span>
+                    <Icon name="arrowRight" size={15} className="text-muted" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="border-t border-line p-2">
+            <button type="button" role="menuitem" onClick={onSignOut} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold text-danger transition-colors hover:bg-[#fee2e2]">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fee2e2]"><Icon name="logout" size={17} /></span>
+              Sign out
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

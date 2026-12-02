@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { Place } from "@rydo/shared";
 import { api } from "@/lib/api";
 import { PlaceSearch } from "@/components/place-search";
+import { MapPicker } from "@/components/map/map-picker";
 import { Icon } from "@/components/icons";
 
 export interface Office {
@@ -45,6 +46,7 @@ export function PlaceField({
 }) {
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState<string>();
+  const [pinning, setPinning] = useState(false);
   const leading = marker === "start" ? <StartDot /> : <EndSquare />;
 
   if (value) {
@@ -54,10 +56,12 @@ export function PlaceField({
         <div className="flex h-12 animate-rise items-center gap-3 rounded-2xl border-[1.5px] border-ink bg-white pl-4 pr-1.5">
           {leading}
           <span className="min-w-0 flex-1 truncate font-semibold">{value.label}</span>
+          <button type="button" onClick={() => setPinning(true)} aria-label={`Move the pin for ${label.toLowerCase()}`} title="Change the location on the map" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-surface hover:text-ink"><Icon name="locate" size={18} /></button>
           <button type="button" onClick={() => onChange(null)} aria-label={`Change ${label.toLowerCase()}`} className="flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:bg-surface-2 hover:text-ink">
             <Icon name="x" size={18} />
           </button>
         </div>
+        {pinning && <MapPicker title={label} start={{ lat: value.lat, lng: value.lng }} onPick={(p) => { setPinning(false); onChange(p); }} onClose={() => setPinning(false)} />}
       </div>
     );
   }
@@ -83,6 +87,10 @@ export function PlaceField({
     <div className="flex flex-col gap-2">
       <PlaceSearch label={label} leading={leading} onPick={(p) => onChange({ label: p.label, lat: p.lat, lng: p.lng })} />
       <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
+        <button type="button" onClick={() => setPinning(true)} className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-white px-3 text-xs font-extrabold transition-colors hover:border-ink">
+          <Icon name="locate" size={14} />
+          Pin on map
+        </button>
         {allowLocate && (
           <button type="button" onClick={locate} disabled={locating} className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-white px-3 text-xs font-extrabold transition-colors hover:border-ink disabled:opacity-60">
             <Icon name="locate" size={14} />
@@ -97,6 +105,7 @@ export function PlaceField({
         ))}
       </div>
       {locError && <span className="text-xs font-semibold text-danger">{locError}</span>}
+      {pinning && <MapPicker title={label} start={offices[0] ? { lat: offices[0].lat, lng: offices[0].lng } : null} onPick={(p) => { setPinning(false); onChange(p); }} onClose={() => setPinning(false)} />}
     </div>
   );
 }
