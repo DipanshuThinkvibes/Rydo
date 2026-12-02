@@ -100,9 +100,9 @@ export class IssuesService {
       data: { organizationId: org.organizationId, reporterMembershipId: org.membershipId, rideId: b.rideId, againstMembershipId: b.againstMembershipId, category: b.category, description: b.description },
     });
     await this.audit.log({ organizationId: org.organizationId, actorUserId, action: 'ISSUE_REPORTED', entityType: 'issue_report', entityId: issue.id, after: { category: b.category, rideId: b.rideId ?? null } });
-    // Admins hear about every report straight away (in-app, phone and email).
+    // The company's support (its Support team, or HR while there is none) hears about every report straight away.
     const who = (await this.names([org.membershipId])).get(org.membershipId) ?? 'Someone';
-    await this.notify.notifyAdmins(org.organizationId, {
+    await this.notify.notifySupport(org.organizationId, {
       type: 'ISSUE_REPORTED',
       title: `New issue: ${LABEL[b.category]}`,
       body: `${who} reported: ${b.description.slice(0, 160)}${b.description.length > 160 ? '…' : ''}`,

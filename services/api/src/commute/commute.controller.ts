@@ -4,6 +4,7 @@ import { commuteUpdateSchema, homePlaceSchema, preferredDriverSchema, waitlistCr
 import { ZodPipe } from '../common/zod.pipe';
 import { Org, type OrgContext } from '../common/request-context';
 import { OrgScoped, RequireFeature } from '../tenancy/decorators';
+import { AppError } from '../common/app-error';
 import { CommuteService } from './commute.service';
 import { WaitlistService } from './waitlist.service';
 
@@ -60,9 +61,14 @@ export class CommuteController {
   }
 
   @Get('commute')
-  async week(@Org() org: OrgContext, @Query('days') days?: string) {
-    const n = Math.max(1, Math.min(28, Number(days) || 14));
-    return { data: await this.commute.week(org, n) };
+  async week(@Org() org: OrgContext, @Query('days') days?: string, @Query('from') from?: string) {
+    // From today by default; the month calendar asks for one month (up to 42 days) from its first day, within a year either way.
+    const n = Math.max(1, Math.min(from ? 42 : 28, Number(days) || 14));
+    if (from !== undefined) {
+      const at = new Date(`${from}T00:00:00Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || Number.isNaN(at.getTime()) || Math.abs(at.getTime() - Date.now()) > 400 * 86_400_000) throw new AppError('VALIDATION_ERROR', 'Pick a month within a year from today.', 400, { from: 'Use a date like 2026-12-01' });
+    }
+    return { data: await this.commute.week(org, n, from) };
   }
 
   @Put('commute')

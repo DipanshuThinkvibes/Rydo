@@ -18,14 +18,14 @@ describe('Issue reports', () => {
   });
   afterAll(() => app.close());
 
-  it('a rider reports a problem on their ride; every admin is told at once', async () => {
+  it('a rider reports a problem on their ride; whoever handles support (HR, with no Support team) is told at once', async () => {
     const mailsBefore = messages.sent.length;
     const res = await api(app).post('/api/v1/me/issues').set(w.as('priya')).send({ category: 'UNSAFE_DRIVING', description: 'The car went through a red light twice.', rideId: w.rideId, againstMembershipId: w.ms.driver }).expect(200);
     issueId = res.body.data.id;
     expect(res.body.data).toMatchObject({ status: 'OPEN', category: 'UNSAFE_DRIVING', categoryLabel: 'Unsafe driving' });
     const told = await prisma.notification.findMany({ where: { type: 'ISSUE_REPORTED' }, select: { userId: true } });
-    expect(told.map((n) => n.userId).sort()).toEqual([w.users.hr, w.users.ops].sort());
-    expect(messages.sent.slice(mailsBefore).filter((m) => /New issue/.test(m.subject)).map((m) => m.to).sort()).toEqual([w.emails.hr, w.emails.ops].sort());
+    expect(told.map((n) => n.userId)).toEqual([w.users.hr]);
+    expect(messages.sent.slice(mailsBefore).filter((m) => /New issue/.test(m.subject)).map((m) => m.to)).toEqual([w.emails.hr]);
     expect(await prisma.auditLog.count({ where: { action: 'ISSUE_REPORTED', entityId: issueId } })).toBe(1);
   });
 

@@ -7,8 +7,8 @@ import { PlatformLicensesController } from './platform-licenses.controller';
 import { ReportsController } from './reports.controller';
 import { MembersController } from './members.controller';
 import { OrgController } from './org.controller';
-import { StructureController } from './structure.controller';
+import { PlatformStructureController, StructureController } from './structure.controller';
 import { InvitesController } from './invites.controller';
 
-@Module({ controllers: [PlatformOrgsController, PlatformInsightsController, PlatformPeopleController, PlatformImpactController, PlatformLicensesController, ReportsController, MembersController, OrgController, StructureController, InvitesController] })
+@Module({ controllers: [PlatformOrgsController, PlatformInsightsController, PlatformPeopleController, PlatformImpactController, PlatformLicensesController, ReportsController, MembersController, OrgController, StructureController, PlatformStructureController, InvitesController] })
 export class AdminModule {}

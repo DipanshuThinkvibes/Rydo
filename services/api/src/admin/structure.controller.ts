@@ -6,7 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { AppError } from '../common/app-error';
 import { ZodPipe } from '../common/zod.pipe';
 import { Auth, Org, type AuthContext, type OrgContext } from '../common/request-context';
-import { OrgScoped } from '../tenancy/decorators';
+import { OrgScoped, PlatformAdmin } from '../tenancy/decorators';
 
 interface OfficeRow {
   id: string;
@@ -17,107 +17,198 @@ interface OfficeRow {
   isDefault: boolean;
 }
 
-/** Company offices (with a map point) and departments. Every query is limited to the caller's company. */
-@Controller('admin')
-export class StructureController {
+const RYDO_ONLY = 'Offices and teams are set up by RYDO. Contact the RYDO team to add or change them.';
+
+/** Offices and departments of one company. Only the RYDO Super Admin changes them; everyone in the company can read them. */
+class Structure {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
 
-  // ── Offices ──
-
-  /** Every employee can see the offices (for picking pickup/drop); only admins change them. */
-  @Get('offices')
-  @OrgScoped()
-  async offices(@Org() org: OrgContext) {
-    const rows = await this.prisma.$queryRaw<OfficeRow[]>`
+  offices(organizationId: string) {
+    return this.prisma.$queryRaw<OfficeRow[]>`
       SELECT id, name, address, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, is_default AS "isDefault"
-      FROM offices WHERE organization_id = ${org.organizationId}::uuid ORDER BY is_default DESC, name`;
-    return { data: rows };
+      FROM offices WHERE organization_id = ${organizationId}::uuid ORDER BY is_default DESC, name`;
   }
 
-  @Post('offices')
-  @OrgScoped('ORG_ADMIN')
-  async createOffice(@Auth() auth: AuthContext, @Org() org: OrgContext, @Body(new ZodPipe(officeSchema)) b: OfficeInput) {
-    const id = await this.prisma.$transaction(async (tx) => {
-      if (b.isDefault) await tx.office.updateMany({ where: { organizationId: org.organizationId }, data: { isDefault: false } });
+  async departments(organizationId: string) {
+    const rows = await this.prisma.department.findMany({ where: { organizationId }, include: { _count: { select: { memberships: true } } }, orderBy: { name: 'asc' } });
+    return rows.map((d) => ({ id: d.id, name: d.name, members: d._count.memberships }));
+  }
+
+  createOffice(organizationId: string, actorUserId: string, b: OfficeInput) {
+    return this.prisma.$transaction(async (tx) => {
+      // The first office is the main one.
+      const first = (await tx.office.count({ where: { organizationId } })) === 0;
+      if (b.isDefault) await tx.office.updateMany({ where: { organizationId }, data: { isDefault: false } });
       const [row] = await tx.$queryRaw<{ id: string }[]>`
         INSERT INTO offices (id, organization_id, name, address, location, is_default)
-        VALUES (gen_random_uuid(), ${org.organizationId}::uuid, ${b.name}, ${b.address}, ST_SetSRID(ST_MakePoint(${b.lng}, ${b.lat}), 4326)::geography, ${b.isDefault})
+        VALUES (gen_random_uuid(), ${organizationId}::uuid, ${b.name}, ${b.address}, ST_SetSRID(ST_MakePoint(${b.lng}, ${b.lat}), 4326)::geography, ${b.isDefault || first})
         RETURNING id`;
-      await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'OFFICE_CREATED', entityType: 'office', entityId: row.id, after: b }, tx);
+      await this.audit.log({ organizationId, actorUserId, action: 'OFFICE_CREATED', entityType: 'office', entityId: row.id, after: b }, tx);
       return row.id;
     });
-    return { data: { id } };
   }
 
-  @Patch('offices/:id')
-  @OrgScoped('ORG_ADMIN')
-  async updateOffice(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(officeSchema)) b: OfficeInput) {
-    await this.prisma.$transaction(async (tx) => {
-      if (b.isDefault) await tx.office.updateMany({ where: { organizationId: org.organizationId }, data: { isDefault: false } });
+  updateOffice(organizationId: string, actorUserId: string, id: string, b: OfficeInput) {
+    return this.prisma.$transaction(async (tx) => {
+      if (b.isDefault) await tx.office.updateMany({ where: { organizationId }, data: { isDefault: false } });
       const n = await tx.$executeRaw`
         UPDATE offices SET name = ${b.name}, address = ${b.address}, is_default = ${b.isDefault},
           location = ST_SetSRID(ST_MakePoint(${b.lng}, ${b.lat}), 4326)::geography
-        WHERE id = ${id}::uuid AND organization_id = ${org.organizationId}::uuid`;
+        WHERE id = ${id}::uuid AND organization_id = ${organizationId}::uuid`;
       if (!n) throw new AppError('NOT_FOUND', 'Office not found.', 404);
-      await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'OFFICE_UPDATED', entityType: 'office', entityId: id, after: b }, tx);
+      await this.audit.log({ organizationId, actorUserId, action: 'OFFICE_UPDATED', entityType: 'office', entityId: id, after: b }, tx);
     });
+  }
+
+  async deleteOffice(organizationId: string, actorUserId: string, id: string) {
+    const { count } = await this.prisma.office.deleteMany({ where: { id, organizationId } });
+    if (!count) throw new AppError('NOT_FOUND', 'Office not found.', 404);
+    await this.audit.log({ organizationId, actorUserId, action: 'OFFICE_DELETED', entityType: 'office', entityId: id });
+  }
+
+  async createDepartment(organizationId: string, actorUserId: string, name: string) {
+    const d = await this.prisma.department.create({ data: { organizationId, name } });
+    await this.audit.log({ organizationId, actorUserId, action: 'DEPARTMENT_CREATED', entityType: 'department', entityId: d.id, after: { name } });
+    return { id: d.id, name: d.name, members: 0 };
+  }
+
+  async renameDepartment(organizationId: string, actorUserId: string, id: string, name: string) {
+    const { count } = await this.prisma.department.updateMany({ where: { id, organizationId }, data: { name } });
+    if (!count) throw new AppError('NOT_FOUND', 'Team not found.', 404);
+    await this.audit.log({ organizationId, actorUserId, action: 'DEPARTMENT_RENAMED', entityType: 'department', entityId: id, after: { name } });
+    return { id, name };
+  }
+
+  deleteDepartment(organizationId: string, actorUserId: string, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const d = await tx.department.findFirst({ where: { id, organizationId } });
+      if (!d) throw new AppError('NOT_FOUND', 'Team not found.', 404);
+      await tx.membership.updateMany({ where: { departmentId: id }, data: { departmentId: null } });
+      await tx.department.delete({ where: { id } });
+      await this.audit.log({ organizationId, actorUserId, action: 'DEPARTMENT_DELETED', entityType: 'department', entityId: id, before: { name: d.name } }, tx);
+    });
+  }
+}
+
+/** A company reads its offices (everyone, for pickup and drop) and teams (admins). Changing them is RYDO's job. */
+@Controller('admin')
+export class StructureController {
+  private readonly s: Structure;
+  constructor(prisma: PrismaService, audit: AuditService) {
+    this.s = new Structure(prisma, audit);
+  }
+
+  @Get('offices')
+  @OrgScoped()
+  async offices(@Org() org: OrgContext) {
+    return { data: await this.s.offices(org.organizationId) };
+  }
+
+  @Get('departments')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN')
+  async departments(@Org() org: OrgContext) {
+    return { data: await this.s.departments(org.organizationId) };
+  }
+
+  @Post('offices')
+  @OrgScoped()
+  createOffice() {
+    throw new AppError('FORBIDDEN', RYDO_ONLY, 403);
+  }
+
+  @Patch('offices/:id')
+  @OrgScoped()
+  updateOffice() {
+    throw new AppError('FORBIDDEN', RYDO_ONLY, 403);
+  }
+
+  @Delete('offices/:id')
+  @OrgScoped()
+  deleteOffice() {
+    throw new AppError('FORBIDDEN', RYDO_ONLY, 403);
+  }
+
+  @Post('departments')
+  @OrgScoped()
+  createDepartment() {
+    throw new AppError('FORBIDDEN', RYDO_ONLY, 403);
+  }
+
+  @Patch('departments/:id')
+  @OrgScoped()
+  renameDepartment() {
+    throw new AppError('FORBIDDEN', RYDO_ONLY, 403);
+  }
+
+  @Delete('departments/:id')
+  @OrgScoped()
+  deleteDepartment() {
+    throw new AppError('FORBIDDEN', RYDO_ONLY, 403);
+  }
+}
+
+/** The RYDO Super Admin sets up a client's offices (areas) and teams. */
+@Controller('admin/platform/organizations/:orgId')
+@PlatformAdmin()
+export class PlatformStructureController {
+  private readonly s: Structure;
+  constructor(
+    private readonly prisma: PrismaService,
+    audit: AuditService,
+  ) {
+    this.s = new Structure(prisma, audit);
+  }
+
+  private async org(orgId: string) {
+    if (!(await this.prisma.organization.count({ where: { id: orgId } }))) throw new AppError('NOT_FOUND', 'Company not found.', 404);
+    return orgId;
+  }
+
+  @Get('offices')
+  async offices(@Param('orgId', ParseUUIDPipe) orgId: string) {
+    return { data: await this.s.offices(await this.org(orgId)) };
+  }
+
+  @Post('offices')
+  async createOffice(@Auth() auth: AuthContext, @Param('orgId', ParseUUIDPipe) orgId: string, @Body(new ZodPipe(officeSchema)) b: OfficeInput) {
+    return { data: { id: await this.s.createOffice(await this.org(orgId), auth.userId, b) } };
+  }
+
+  @Patch('offices/:id')
+  async updateOffice(@Auth() auth: AuthContext, @Param('orgId', ParseUUIDPipe) orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(officeSchema)) b: OfficeInput) {
+    await this.s.updateOffice(await this.org(orgId), auth.userId, id, b);
     return { data: { id } };
   }
 
   @Delete('offices/:id')
   @HttpCode(200)
-  @OrgScoped('ORG_ADMIN')
-  async deleteOffice(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string) {
-    const { count } = await this.prisma.office.deleteMany({ where: { id, organizationId: org.organizationId } });
-    if (!count) throw new AppError('NOT_FOUND', 'Office not found.', 404);
-    await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'OFFICE_DELETED', entityType: 'office', entityId: id });
+  async deleteOffice(@Auth() auth: AuthContext, @Param('orgId', ParseUUIDPipe) orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    await this.s.deleteOffice(await this.org(orgId), auth.userId, id);
     return { data: { id } };
   }
 
-  // ── Departments ──
-
   @Get('departments')
-  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN')
-  async departments(@Org() org: OrgContext) {
-    const rows = await this.prisma.department.findMany({
-      where: { organizationId: org.organizationId },
-      include: { _count: { select: { memberships: true } } },
-      orderBy: { name: 'asc' },
-    });
-    return { data: rows.map((d) => ({ id: d.id, name: d.name, members: d._count.memberships })) };
+  async departments(@Param('orgId', ParseUUIDPipe) orgId: string) {
+    return { data: await this.s.departments(await this.org(orgId)) };
   }
 
   @Post('departments')
-  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
-  async createDepartment(@Auth() auth: AuthContext, @Org() org: OrgContext, @Body(new ZodPipe(departmentSchema)) b: z.infer<typeof departmentSchema>) {
-    const d = await this.prisma.department.create({ data: { organizationId: org.organizationId, name: b.name } });
-    await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'DEPARTMENT_CREATED', entityType: 'department', entityId: d.id, after: b });
-    return { data: { id: d.id, name: d.name, members: 0 } };
+  async createDepartment(@Auth() auth: AuthContext, @Param('orgId', ParseUUIDPipe) orgId: string, @Body(new ZodPipe(departmentSchema)) b: z.infer<typeof departmentSchema>) {
+    return { data: await this.s.createDepartment(await this.org(orgId), auth.userId, b.name) };
   }
 
   @Patch('departments/:id')
-  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
-  async renameDepartment(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(departmentSchema)) b: z.infer<typeof departmentSchema>) {
-    const { count } = await this.prisma.department.updateMany({ where: { id, organizationId: org.organizationId }, data: { name: b.name } });
-    if (!count) throw new AppError('NOT_FOUND', 'Department not found.', 404);
-    await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'DEPARTMENT_RENAMED', entityType: 'department', entityId: id, after: b });
-    return { data: { id, name: b.name } };
+  async renameDepartment(@Auth() auth: AuthContext, @Param('orgId', ParseUUIDPipe) orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(departmentSchema)) b: z.infer<typeof departmentSchema>) {
+    return { data: await this.s.renameDepartment(await this.org(orgId), auth.userId, id, b.name) };
   }
 
   @Delete('departments/:id')
   @HttpCode(200)
-  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
-  async deleteDepartment(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string) {
-    await this.prisma.$transaction(async (tx) => {
-      const d = await tx.department.findFirst({ where: { id, organizationId: org.organizationId } });
-      if (!d) throw new AppError('NOT_FOUND', 'Department not found.', 404);
-      await tx.membership.updateMany({ where: { departmentId: id }, data: { departmentId: null } });
-      await tx.department.delete({ where: { id } });
-      await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'DEPARTMENT_DELETED', entityType: 'department', entityId: id, before: { name: d.name } }, tx);
-    });
+  async deleteDepartment(@Auth() auth: AuthContext, @Param('orgId', ParseUUIDPipe) orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    await this.s.deleteDepartment(await this.org(orgId), auth.userId, id);
     return { data: { id } };
   }
 }

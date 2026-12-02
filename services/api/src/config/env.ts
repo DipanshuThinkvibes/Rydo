@@ -20,6 +20,10 @@ const schema = z.object({
   GOOGLE_MAPS_API_KEY: z.string().optional(),
   /** OAuth client id for "Sign in with Google" (Google Cloud Console, Credentials). Leave empty to switch Google sign-in off. */
   GOOGLE_CLIENT_ID: z.string().optional(),
+  /** OAuth client secret of the same Google client. Needed for Google Calendar (with GOOGLE_CLIENT_ID); empty switches the calendar off. */
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  /** Encrypts stored Google Calendar access (refresh tokens). A long random string; if empty, a key is derived from JWT_SECRET. */
+  CALENDAR_TOKEN_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32, 'Use at least 32 characters, or leave it empty').optional()),
   /** Firebase Cloud Messaging (push). Leave all three empty to run without push. From the Firebase service-account JSON. */
   FCM_PROJECT_ID: z.string().optional(),
   FCM_CLIENT_EMAIL: z.string().optional(),

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
-import { InquiriesAdminController, PublicContactController } from './inquiries.controller';
+import { PublicContactController } from './inquiries.controller';
+import { InquiriesAdminController, PublicOnboardingController } from './onboarding';
 
-@Module({ controllers: [PublicContactController, InquiriesAdminController] })
+@Module({ controllers: [PublicContactController, InquiriesAdminController, PublicOnboardingController] })
 export class InquiriesModule {}

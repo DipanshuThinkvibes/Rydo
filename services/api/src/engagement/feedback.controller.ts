@@ -25,19 +25,19 @@ export class FeedbackController {
   }
 
   @Get('admin/feedback')
-  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT')
   async list(@Org() org: OrgContext, @Query(new ZodPipe(feedbackQuerySchema)) q: FeedbackQuery) {
     return this.feedback.adminList(org, q);
   }
 
   @Get('admin/feedback/insights')
-  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT')
   async insights(@Org() org: OrgContext, @Query(new ZodPipe(insightsQuerySchema)) q: z.infer<typeof insightsQuerySchema>) {
     return { data: await this.feedback.insights(org, q.days) };
   }
 
   @Get('admin/feedback/export.csv')
-  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT')
   @Header('content-type', 'text/csv; charset=utf-8')
   @Header('content-disposition', 'attachment; filename="rydo-feedback.csv"')
   async export(@Auth() auth: AuthContext, @Org() org: OrgContext) {
@@ -45,7 +45,7 @@ export class FeedbackController {
   }
 
   @Patch('admin/feedback/:id')
-  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT')
   async update(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(feedbackUpdateSchema)) b: FeedbackUpdate) {
     return { data: await this.feedback.adminUpdate(org, auth.userId, id, b) };
   }

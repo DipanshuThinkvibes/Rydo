@@ -8,6 +8,8 @@ import {
   driverApplySchema,
   driverGuidelinesSchema,
   driverProfileSchema,
+  licenceNumberProblem,
+  rcNumberProblem,
   vehicleSchema,
   type DocumentMeta,
   type DriverApply,
@@ -222,6 +224,16 @@ export class DriverController {
     if (VEHICLE_KINDS.includes(meta.kind)) {
       if (!meta.vehicleId || !p.vehicles.some((v) => v.id === meta.vehicleId)) throw new AppError('VALIDATION_ERROR', `Choose which vehicle this ${DOC_LABEL[meta.kind]} is for.`, 400, { vehicleId: 'Pick your vehicle' });
       vehicleId = meta.vehicleId;
+    }
+    // Checks that need this driver's own data: the RC must be this vehicle's plate; the licence year must fit the date of birth.
+    if (meta.kind === 'VEHICLE_RC' && meta.number) {
+      const plate = p.vehicles.find((v) => v.id === vehicleId)?.plateNumber;
+      const problem = rcNumberProblem(meta.number, plate);
+      if (problem) throw new AppError('VALIDATION_ERROR', problem, HttpStatus.BAD_REQUEST, { number: problem });
+    }
+    if (meta.kind === 'DRIVING_LICENSE' && meta.number && p.dateOfBirth) {
+      const problem = licenceNumberProblem(meta.number, p.dateOfBirth.toISOString().slice(0, 10));
+      if (problem) throw new AppError('VALIDATION_ERROR', problem, HttpStatus.BAD_REQUEST, { number: problem });
     }
     const base = `orgs/${org.organizationId}/drivers/${p.id}/${meta.kind.toLowerCase()}-${randomToken(9)}`;
     const key = `${base}.${DOC_TYPES[front!.mimetype]}`;

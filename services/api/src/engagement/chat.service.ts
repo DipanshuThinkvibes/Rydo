@@ -30,8 +30,9 @@ export class ChatService {
 
   /** Who I can talk to on this ride, with the last message and unread count. */
   async threads(org: OrgContext, rideId: string) {
-    const ride = await this.prisma.ride.findFirst({ where: { id: rideId, organizationId: org.organizationId }, select: { driverMembershipId: true, status: true } });
-    if (!ride) throw new AppError('NOT_FOUND', 'Ride not found.', 404);
+    // The driver, or a rider with a booking (checked below); the ride may belong to another company in the network.
+    const ride = await this.prisma.ride.findFirst({ where: { id: rideId }, select: { driverMembershipId: true, status: true, organizationId: true } });
+    if (!ride || (ride.organizationId !== org.organizationId && ride.driverMembershipId !== org.membershipId && !(await this.prisma.booking.count({ where: { rideId, riderMembershipId: org.membershipId } })))) throw new AppError('NOT_FOUND', 'Ride not found.', 404);
     const isDriver = ride.driverMembershipId === org.membershipId;
     const bookings = await this.prisma.booking.findMany({
       where: { rideId, status: { in: [...THREAD_BOOKINGS] }, ...(isDriver ? {} : { riderMembershipId: org.membershipId }) },

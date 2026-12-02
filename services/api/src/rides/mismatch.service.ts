@@ -38,7 +38,7 @@ export class MismatchService {
   ) {}
 
   async report(org: OrgRef, actorUserId: string, bookingId: string, body: MismatchInput) {
-    const b = await this.prisma.booking.findFirst({ where: { id: bookingId, organizationId: org.organizationId }, include: { ride: { select: { id: true, driverMembershipId: true, status: true, originLabel: true, destinationLabel: true, departAt: true } } } });
+    const b = await this.prisma.booking.findFirst({ where: { id: bookingId, OR: [{ organizationId: org.organizationId }, { ride: { driverMembershipId: org.membershipId } }] }, include: { ride: { select: { id: true, driverMembershipId: true, status: true, originLabel: true, destinationLabel: true, departAt: true } } } });
     if (!b) throw new AppError('NOT_FOUND', 'Booking not found.', 404);
     const role: 'RIDER' | 'DRIVER' | null = org.membershipId === b.riderMembershipId ? 'RIDER' : org.membershipId === b.ride.driverMembershipId ? 'DRIVER' : null;
     if (!role) throw new AppError('NOT_FOUND', 'Booking not found.', 404);
@@ -52,7 +52,7 @@ export class MismatchService {
     const reason = REASON_TEXT[role][body.kind];
     const description = `${MISMATCH_LABEL[body.kind][0].toUpperCase()}${MISMATCH_LABEL[body.kind].slice(1)}: ${reason}.${body.note ? ` Note: ${body.note}` : ''}`;
     const since = new Date(Date.now() - MISMATCH_REPEAT_DAYS * 86_400_000);
-    const prior = await this.prisma.issueReport.count({ where: { organizationId: org.organizationId, againstMembershipId: againstId, category: 'IDENTITY_MISMATCH', createdAt: { gte: since } } });
+    const prior = await this.prisma.issueReport.count({ where: { againstMembershipId: againstId, category: 'IDENTITY_MISMATCH', createdAt: { gte: since } } });
 
     const report = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM rides WHERE id = ${b.rideId}::uuid FOR UPDATE`;
@@ -82,8 +82,8 @@ export class MismatchService {
       data: { bookingId: b.id, reportId: report.id },
       email: true,
     });
-    // 2) the company's HR hears about it, every time
-    await this.notify.notifyAdmins(
+    // 2) the company's support hears about it, every time (its Support team, or HR while there is none)
+    await this.notify.notifySupport(
       org.organizationId,
       {
         type: 'SAFETY_REPORT',
@@ -92,8 +92,12 @@ export class MismatchService {
         data: { reportId: report.id, bookingId: b.id },
         email: true,
       },
-      ['HR_ADMIN', 'ORG_ADMIN'],
     );
+    // In the shared network the other person may work elsewhere: their HR is told too.
+    const otherOrg = (await this.prisma.membership.findUnique({ where: { id: againstId }, select: { organizationId: true } }))?.organizationId;
+    if (otherOrg && otherOrg !== org.organizationId) {
+      await this.notify.notifySupport(otherOrg, { type: 'SAFETY_REPORT', title: `Your employee ${against} was reported: ${MISMATCH_LABEL[body.kind]}`, body: `${description} Ride: ${trip}. Reported by a rider or driver from another company in the RYDO network.`, data: { reportId: report.id, bookingId: b.id }, email: true });
+    }
     // 3) a repeat goes to RYDO's own team, who can pause the person for a while
     let escalated = false;
     if (repeat) {

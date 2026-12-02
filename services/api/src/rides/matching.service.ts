@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DEFAULT_ORG_SETTINGS, orgFeatures, type OrgFeatures, type OrgSettings, type RideMatch, type RideSearch } from '@rydo/shared';
+import { DEFAULT_ORG_SETTINGS, DROP_SAME_METERS, PICKUP_MAX_METERS, orgFeatures, type OrgFeatures, type OrgSettings, type RideMatch, type RideSearch } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { STORAGE_ADAPTER, StorageAdapter } from '../adapters/storage.adapter';
 import { profilePhotoUrls, vehicleFrontPhotoUrls } from '../common/photos';
+import { rideOrgIds } from '../tenancy/network';
 
 interface Row {
   id: string;
@@ -35,6 +36,8 @@ interface Row {
   timezone: string;
   route: string | null;
   preferred: boolean;
+  company: string;
+  otherCompany: boolean;
 }
 
 /**
@@ -69,6 +72,7 @@ export class MatchingService {
     const female = me.user.gender === 'FEMALE';
     const only = opts.onlyRideIds ?? null;
     const exclude = opts.excludeRideIds ?? [];
+    const orgIds = await rideOrgIds(this.prisma, org.organizationId);
 
     const rows = await this.prisma.$queryRaw<Row[]>`
       WITH q AS (
@@ -77,7 +81,7 @@ export class MatchingService {
       )
       SELECT r.id, r.depart_at AS "departAt", r.duration_seconds AS "durationSeconds", (r.seats_total - r.seats_booked) AS "seatsLeft",
         r.women_only AS "womenOnly", r.origin_label AS "originLabel", r.destination_label AS "destinationLabel",
-        ST_Distance(r.route_line, q.p) AS "pickupM", ST_Distance(r.route_line, q.d) AS "dropM",
+        ST_Distance(r.route_line, q.p) AS "pickupM", ST_Distance(r.destination, q.d) AS "dropM",
         ST_LineLocatePoint(r.route_line::geometry, q.p::geometry) AS pf, ST_LineLocatePoint(r.route_line::geometry, q.d::geometry) AS df,
         ((${s.date}::date + ${s.fromTime}::time) AT TIME ZONE o.timezone) AS "wantFrom",
         ((${s.date}::date + ${s.toTime}::time) AT TIME ZONE o.timezone) AS "wantTo",
@@ -86,7 +90,7 @@ export class MatchingService {
         (SELECT avg(stars)::float FROM ratings WHERE ratee_membership_id = m.id) AS rating,
         (SELECT count(*)::int FROM ratings WHERE ratee_membership_id = m.id) AS "ratingCount",
         (SELECT x.status::text FROM ride_requests x WHERE x.ride_id = r.id AND x.rider_membership_id = ${org.membershipId}::uuid AND x.status IN ('PENDING', 'ACCEPTED') ORDER BY x.created_at DESC LIMIT 1) AS "requestStatus",
-        o.timezone,
+        o.timezone, o.name AS company, (r.organization_id <> ${org.organizationId}::uuid) AS "otherCompany",
         ST_AsEncodedPolyline(ST_Simplify(r.route_line::geometry, 0.00003)) AS route,
         EXISTS (SELECT 1 FROM preferred_drivers pd WHERE pd.rider_membership_id = ${org.membershipId}::uuid AND pd.driver_membership_id = m.id) AS preferred
       FROM rides r
@@ -95,7 +99,7 @@ export class MatchingService {
       JOIN memberships m ON m.id = r.driver_membership_id
       JOIN users u ON u.id = m.user_id
       JOIN vehicles v ON v.id = r.vehicle_id
-      WHERE r.organization_id = ${org.organizationId}::uuid
+      WHERE r.organization_id = ANY(${orgIds}::uuid[])
         AND r.status = 'SCHEDULED'
         AND r.driver_membership_id <> ${org.membershipId}::uuid
         AND m.status = 'ACTIVE'
@@ -103,7 +107,7 @@ export class MatchingService {
         AND r.depart_at > now()
         AND r.depart_at BETWEEN ((${s.date}::date + ${s.fromTime}::time) AT TIME ZONE o.timezone) - interval '60 minutes'
                             AND ((${s.date}::date + ${s.toTime}::time) AT TIME ZONE o.timezone) + interval '30 minutes'
-        AND ST_DWithin(r.route_line, q.p, ${radius}) AND ST_DWithin(r.route_line, q.d, ${radius})
+        AND ST_DWithin(r.route_line, q.p, ${PICKUP_MAX_METERS}) AND ST_DWithin(r.destination, q.d, ${DROP_SAME_METERS})
         AND ST_LineLocatePoint(r.route_line::geometry, q.p::geometry) < ST_LineLocatePoint(r.route_line::geometry, q.d::geometry)
         AND (${s.vehicleType ?? null}::text IS NULL OR v.type::text = ${s.vehicleType ?? null}::text)
         AND (${s.carTypes ?? null}::text[] IS NULL OR v.car_type::text = ANY(${s.carTypes ?? null}::text[]))
@@ -135,9 +139,10 @@ export class MatchingService {
     const rating = r.ratingCount >= 3 && r.rating ? r.rating : null;
 
     const parts = {
-      pickup: clamp(1 - r.pickupM / radius),
+      // Full marks inside the company's own pickup distance, then falling to zero at the furthest pickup we show.
+      pickup: r.pickupM <= radius ? 1 : clamp(1 - (r.pickupM - radius) / Math.max(1, PICKUP_MAX_METERS - radius)),
       time: clamp(1 - offMin / 45),
-      drop: clamp(1 - r.dropM / radius),
+      drop: clamp(1 - r.dropM / DROP_SAME_METERS),
       rating: rating ? clamp((rating - 1) / 4) : 0.8,
       type: s.vehicleType ? 1 : 0.9,
     };
@@ -146,13 +151,14 @@ export class MatchingService {
 
     const time = (d: Date) => new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: r.timezone }).format(d);
     const reasons = [
-      r.pickupM < 50 ? 'Passes right by your pickup' : `Pickup ${Math.round(r.pickupM / 10) * 10} m from the route`,
+      r.pickupM < 50 ? 'Passes right by your pickup' : `Pickup ${r.pickupM >= 1000 ? `${(r.pickupM / 1000).toFixed(1)} km` : `${Math.round(r.pickupM / 10) * 10} m`} from the route`,
       offMin === 0 ? `Picks you up around ${time(pickupEta)}, in your window` : `Picks you up around ${time(pickupEta)} (${Math.round(offMin)} min ${pickupEta.getTime() < from ? 'early' : 'late'})`,
-      r.dropM < 50 ? 'Drops you at your stop' : `Drop ${Math.round(r.dropM / 10) * 10} m from your stop`,
+      r.dropM < 50 ? 'Drops you at your stop' : `Ends ${Math.round(r.dropM / 10) * 10} m from your drop`,
       rating ? `Rated ${rating.toFixed(1)} (${r.ratingCount} rides)` : 'New driver, verified by HR',
     ];
     if (r.womenOnly) reasons.push('Women-only ride');
     if (r.preferred) reasons.unshift('Your preferred driver');
+    if (r.otherCompany) reasons.push(`Driver from ${r.company}, verified by their HR`);
 
     return {
       rideId: r.id,
@@ -167,7 +173,10 @@ export class MatchingService {
       womenOnly: r.womenOnly,
       alreadyRequested: r.requestStatus !== null,
       requestStatus: r.requestStatus,
-      driver: { membershipId: r.driverMembershipId, name: r.driverName, rating, ratingCount: r.ratingCount },
+      // From another company: first name only, and the company shown, so riders know who they are riding with.
+      driver: { membershipId: r.driverMembershipId, name: r.otherCompany ? r.driverName.split(' ')[0] : r.driverName, rating, ratingCount: r.ratingCount },
+      company: r.company,
+      otherCompany: r.otherCompany,
       vehicle: { type: r.type, carType: r.carType, make: r.make, model: r.model, color: r.color, plateNumber: r.plateNumber, hasAc: r.hasAc },
       from: r.originLabel,
       to: r.destinationLabel,

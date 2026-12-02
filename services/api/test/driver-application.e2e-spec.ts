@@ -111,6 +111,32 @@ describe('Driver application', () => {
     expect(photoNoVehicle.body.error.fields.vehicleId).toBeDefined();
   });
 
+  it('papers: wrong numbers and dates are refused with a reason', async () => {
+    const field = async (meta: Record<string, string>, f: 'number' | 'expiresAt') => {
+      const res = await upload('priya', meta).expect(400);
+      expect(res.body.error.fields[f]).toBeDefined();
+      return res.body.error.fields[f] as string;
+    };
+    const lic = { kind: 'DRIVING_LICENSE', expiresAt: nextYear };
+    expect(await field({ ...lic, number: 'ABC123' }, 'number')).toContain('15-character');
+    expect(await field({ ...lic, number: 'ZZ0120190001234' }, 'number')).toContain('state code'); // no such state
+    expect(await field({ ...lic, number: `KA01${year + 1}0001234` }, 'number')).toContain('year'); // issued in the future
+    expect(await field({ ...lic, number: 'KA0120190001234', expiresAt: `${year + 25}-01-01` }, 'expiresAt')).toContain('20 years');
+    expect(await field({ ...lic, number: 'KA0120190001234', expiresAt: `${year + 1}-02-30` }, 'expiresAt')).toContain('does not exist');
+    // An RC is the plate itself: anything else is refused, and so is a different plate.
+    expect(await field({ kind: 'VEHICLE_RC', number: 'RC123456', expiresAt: nextYear, vehicleId }, 'number')).toContain('registration number');
+    const otherPlate = await upload('priya', { kind: 'VEHICLE_RC', number: 'KA01ZZ0001', expiresAt: nextYear, vehicleId }).expect(400);
+    expect(otherPlate.body.error.fields.number).toContain('KA 09 MJ 5521');
+    expect(await field({ kind: 'VEHICLE_RC', number: 'KA09MJ5521', expiresAt: `${year + 16}-01-01`, vehicleId }, 'expiresAt')).toContain('15 years');
+    // A policy has letters, digits, / or -, with at least 4 digits, and lasts at most 5 years.
+    expect(await field({ kind: 'INSURANCE', number: 'POLICY-NEW', expiresAt: nextYear, vehicleId }, 'number')).toContain('4 digits');
+    expect(await field({ kind: 'INSURANCE', number: 'P#1', expiresAt: nextYear, vehicleId }, 'number')).toContain('8 to 30');
+    expect(await field({ kind: 'INSURANCE', number: 'OG-26-1234-5678', expiresAt: `${year + 6}-01-01`, vehicleId }, 'expiresAt')).toContain('5 years');
+    // Spaces and dashes are fine in a licence or RC number and are dropped when it is saved.
+    const ok = (await upload('priya', { kind: 'VEHICLE_RC', number: 'ka-09 mj 5521', expiresAt: nextYear, vehicleId }).expect(201)).body.data;
+    expect(ok.number).toBe('KA09MJ5521');
+  });
+
   it('step 2: the licence takes both sides, and the back counts', async () => {
     const front = (await licence('priya', {}, false).expect(201)).body.data;
     expect(front).toMatchObject({ kind: 'DRIVING_LICENSE', hasBack: false });
@@ -129,8 +155,10 @@ describe('Driver application', () => {
     expect((await profile('priya')).readiness.photos).toBe(true);
   });
 
-  it('a wrong RC number is caught by the vehicle check: it must match the plate', async () => {
-    await upload('priya', { kind: 'VEHICLE_RC', number: 'RC-KA01ZZ0001', expiresAt: nextYear, vehicleId }).expect(201);
+  it('an RC that no longer matches the plate is still caught by the vehicle check', async () => {
+    // Uploads must match the plate now; an older RC (or one from before the plate was changed) can still differ.
+    const rcDoc = (await upload('priya', { kind: 'VEHICLE_RC', number: 'KA09MJ5521', expiresAt: nextYear, vehicleId }).expect(201)).body.data;
+    await prisma.document.update({ where: { id: rcDoc.id }, data: { number: 'KA01ZZ0001' } });
     await upload('priya', { kind: 'INSURANCE', number: 'POL-12345', expiresAt: nextYear, vehicleId }).expect(201);
     const res = (await apply('priya').expect(200)).body.data;
     expect(res.sentToHr).toBe(false);
@@ -141,7 +169,7 @@ describe('Driver application', () => {
   });
 
   it('a licence class that cannot drive this vehicle is caught', async () => {
-    await upload('priya', { kind: 'VEHICLE_RC', number: 'RC-KA09MJ5521', expiresAt: nextYear, vehicleId }, { back: true }).expect(201); // a smart-card RC has a back too
+    await upload('priya', { kind: 'VEHICLE_RC', number: 'KA09MJ5521', expiresAt: nextYear, vehicleId }, { back: true }).expect(201); // a smart-card RC has a back too
     await api(app).patch('/api/v1/driver/profile').set(me('priya')).send({ details: { licenseClass: 'MCWG' } }).expect(200);
     const res = (await apply('priya').expect(200)).body.data;
     expect(res.sentToHr).toBe(false);
@@ -207,13 +235,20 @@ describe('Driver application', () => {
   });
 
   it('a second vehicle must pass its own check (papers and photos) before it can be used for a ride', async () => {
-    const res = (await api(app).post('/api/v1/driver/vehicles').set(me('priya')).send({ type: 'BIKE', make: 'Honda', model: 'Activa', color: 'Black', plateNumber: 'KA 05 HX 9087', seatCapacity: 1, isDefault: false }).expect(201)).body.data;
-    const bikeId = res.vehicles.find((v: { type: string }) => v.type === 'BIKE').id;
+    const bikeBody = { type: 'BIKE', make: 'Honda', model: 'Activa', color: 'Black', plateNumber: 'KA 05 HX 9087', seatCapacity: 1, isDefault: false };
+    // A bike runs on petrol or electric only...
+    const diesel = await api(app).post('/api/v1/driver/vehicles').set(me('priya')).send({ ...bikeBody, fuelType: 'DIESEL' }).expect(400);
+    expect(diesel.body.error.fields.fuelType).toBeDefined();
+    // ...and never has AC, even if an older app sends it.
+    const res = (await api(app).post('/api/v1/driver/vehicles').set(me('priya')).send({ ...bikeBody, hasAc: true, fuelType: 'ELECTRIC' }).expect(201)).body.data;
+    const bike = res.vehicles.find((v: { type: string }) => v.type === 'BIKE');
+    expect(bike).toMatchObject({ hasAc: false, fuelType: 'ELECTRIC' });
+    const bikeId = bike.id;
     const check = (await api(app).post(`/api/v1/driver/vehicles/${bikeId}/check`).set(me('priya')).expect(200)).body.data;
     expect(check.vehiclePassed).toBe(false); // no RC, insurance or photos yet
     expect(failedCodes(check.checks)).toEqual(expect.arrayContaining(['RC_PRESENT', 'INSURANCE_PRESENT', 'VEHICLE_PHOTOS']));
-    await upload('priya', { kind: 'VEHICLE_RC', number: 'RC-KA05HX9087', expiresAt: nextYear, vehicleId: bikeId }).expect(201);
-    await upload('priya', { kind: 'INSURANCE', number: 'POL-BIKE-1', expiresAt: nextYear, vehicleId: bikeId }).expect(201);
+    await upload('priya', { kind: 'VEHICLE_RC', number: 'KA05HX9087', expiresAt: nextYear, vehicleId: bikeId }).expect(201);
+    await upload('priya', { kind: 'INSURANCE', number: 'POL-BIKE-2026-01', expiresAt: nextYear, vehicleId: bikeId }).expect(201);
     const stillNo = (await api(app).post(`/api/v1/driver/vehicles/${bikeId}/check`).set(me('priya')).expect(200)).body.data;
     expect(failedCodes(stillNo.checks)).toContain('VEHICLE_PHOTOS');
     await allPhotos('priya', bikeId);
@@ -235,7 +270,7 @@ describe('Driver application', () => {
 
   it('a verified driver who renews a paper is checked again and stays verified', async () => {
     await prisma.vehicle.update({ where: { id: vehicleId }, data: { plateNumber: 'KA 09 MJ 5521' } });
-    await upload('priya', { kind: 'INSURANCE', number: 'POL-NEW', expiresAt: nextYear, vehicleId }).expect(201);
+    await upload('priya', { kind: 'INSURANCE', number: 'POL-NEW-20261201', expiresAt: nextYear, vehicleId }).expect(201);
     expect((await profile('priya')).vehicles.find((v: { id: string }) => v.id === vehicleId).checkStatus).toBe('VERIFIED');
   });
 

@@ -34,6 +34,11 @@ export class CountingMapsAdapter implements MapsAdapter {
     return this.inner.place(placeId, sessionToken);
   }
 
+  reverse(point: LatLng) {
+    this.usage.hit(this.provider, 'geocode');
+    return this.inner.reverse(point);
+  }
+
   route(origin: LatLng, destination: LatLng, stops?: LatLng[]) {
     this.usage.hit(this.provider, 'routes');
     return this.inner.route(origin, destination, stops);

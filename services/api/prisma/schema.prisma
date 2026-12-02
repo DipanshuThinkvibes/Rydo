@@ -64,6 +64,7 @@ enum OrgRole {
   ORG_ADMIN
   HR_ADMIN
   OPS_ADMIN
+  SUPPORT_AGENT // the company's support team (issues, safety reports, feedback); HR covers while nobody has it
   RIDER
   DRIVER
 }
@@ -240,6 +241,8 @@ model Organization {
   contactEmail String?   @map("contact_email")
   contactPhone String?   @map("contact_phone")
   notes        String?                                // internal RYDO notes, never shown to the client
+  // Legal details from onboarding: registered name, CIN, year, PAN, GSTIN, owner, address. Seen by RYDO staff.
+  details      Json      @default("{}")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -328,6 +331,12 @@ model User {
   // { emailUpdates, pushUpdates }: both default to on. Safety and account alerts ignore these.
   notificationPrefs Json @default("{}") @map("notification_prefs")
   gender       Gender     @default(UNDISCLOSED)       // used only for women-only rides
+  // Private extras from Edit profile: never shown to other employees.
+  dateOfBirth   DateTime? @map("date_of_birth") @db.Date
+  bloodGroup    String?   @map("blood_group")
+  homeAddress   String?   @map("home_address")
+  altPhone      String?   @map("alt_phone")
+  personalEmail String?   @map("personal_email")
   passwordHash String?    @map("password_hash")       // null = OTP-only sign-in (decision pending)
   status       UserStatus @default(ACTIVE)
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
@@ -1022,6 +1031,8 @@ model SurveyResponse {
 enum InquiryStatus {
   NEW
   CONTACTED
+  COMPLETED      // talks done: the onboarding form link was emailed
+  FORM_RECEIVED  // the company (or RYDO staff) filled the onboarding form
   ONBOARDED
   CLOSED
 }
@@ -1031,6 +1042,7 @@ model OnboardingInquiry {
   id          String        @id @default(uuid()) @db.Uuid
   companyName String        @map("company_name")
   contactName String        @map("contact_name")
+  contactDesignation String? @map("contact_designation")
   workEmail   String        @map("work_email") @db.Citext
   phone       String?
   companySize String        @map("company_size")
@@ -1039,6 +1051,13 @@ model OnboardingInquiry {
   status      InquiryStatus @default(NEW)
   notes       String?
   handledById String?       @map("handled_by_id") @db.Uuid
+  /// The onboarding form: only the hash of the emailed link is kept; the answers once submitted; the client made from it.
+  onboardingTokenHash String?   @unique @map("onboarding_token_hash")
+  onboardingExpiresAt DateTime? @map("onboarding_expires_at") @db.Timestamptz
+  onboardingSentAt    DateTime? @map("onboarding_sent_at") @db.Timestamptz
+  onboarding          Json?
+  onboardingAt        DateTime? @map("onboarding_at") @db.Timestamptz
+  organizationId      String?   @map("organization_id") @db.Uuid
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -1088,4 +1107,67 @@ model OrgInvite {
 
   @@index([organizationId, createdAt])
   @@map("org_invites")
+}
+
+/// What wins when a ride clashes with the person's own calendar (see CALENDAR_PRIORITIES in @rydo/shared).
+enum CalendarPriority {
+  ASK
+  RIDE
+  EVENT
+}
+
+/// A clash with the person's own calendar, and what they chose.
+enum CalendarConflict {
+  NONE
+  PENDING
+  RIDE_FIRST
+  EVENT_FIRST
+}
+
+/// A rider's or driver's Google Calendar link. RYDO keeps their rides in a calendar of its own ("RYDO rides").
+model CalendarConnection {
+  id               String           @id @default(uuid()) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
+  membershipId     String           @unique @map("membership_id") @db.Uuid
+  googleEmail      String           @map("google_email")
+  /// The "RYDO rides" calendar RYDO made in their Google account.
+  calendarId       String           @map("calendar_id")
+  /// Google refresh token, encrypted (AES-256-GCM). Never sent to the browser.
+  refreshTokenEnc  String           @map("refresh_token_enc")
+  autoAdd          Boolean          @default(true) @map("auto_add")
+  reminderMinutes  Int              @default(15) @map("reminder_minutes")
+  colorId          String           @default("7") @map("color_id")
+  conflictPriority CalendarPriority @default(ASK) @map("conflict_priority")
+  /// Google said access was taken back; the person has to connect again.
+  revokedAt        DateTime?        @map("revoked_at") @db.Timestamptz
+  lastSyncedAt     DateTime?        @map("last_synced_at") @db.Timestamptz
+  lastError        String?          @map("last_error")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([organizationId])
+  @@map("calendar_connections")
+}
+
+/// One ride in one person's calendar: the per-ride switch, the Google event, and any clash.
+model CalendarEntry {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  membershipId   String           @map("membership_id") @db.Uuid
+  rideId         String           @map("ride_id") @db.Uuid
+  /// RIDER (a booked seat) or DRIVER (a ride they drive).
+  role           String
+  included       Boolean          @default(true)
+  googleEventId  String?          @map("google_event_id")
+  /// What was last written to Google, so a changed ride gets updated.
+  syncedHash     String?          @map("synced_hash")
+  conflict       CalendarConflict @default(NONE)
+  /// Busy times from their own calendar that overlap the ride: [{ start, end }]. Free/busy only, never event titles.
+  busy           Json             @default("[]")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([membershipId, rideId])
+  @@index([organizationId])
+  @@map("calendar_entries")
 }

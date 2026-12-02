@@ -3,6 +3,7 @@ import { ADMIN_ROLES, isCriticalNotice, notificationPrefs, type OrgRoleName } fr
 import { PrismaService } from '../prisma/prisma.service';
 import { MESSAGE_ADAPTER, MessageAdapter } from '../adapters/message.adapter';
 import { PUSH_ADAPTER, type PushAdapter } from '../adapters/push.adapter';
+import { JOB_QUEUE, type JobQueue } from '../adapters/job-queue';
 
 export interface Notice {
   type: string;
@@ -26,6 +27,7 @@ export class NotificationsService {
     private readonly prisma: PrismaService,
     @Inject(MESSAGE_ADAPTER) private readonly messages: MessageAdapter,
     @Inject(PUSH_ADAPTER) private readonly pushAdapter: PushAdapter,
+    @Inject(JOB_QUEUE) private readonly jobs: JobQueue,
   ) {}
 
   async notifyMembership(membershipId: string, n: Notice) {
@@ -39,6 +41,12 @@ export class NotificationsService {
     }
     if (n.push !== false && (must || prefs.pushUpdates)) await this.pushTo([m.user.id], n);
     if (n.email && (must || prefs.emailUpdates)) await this.messages.sendEmail({ to: m.user.email, subject: n.title, text: n.body });
+    // Every ride change tells the people it touches, so this is where their Google Calendar learns about it too.
+    // A few seconds later (the change is saved by then), once per person even if several notices arrive together.
+    const d = (n.data ?? {}) as Record<string, unknown>;
+    if (d.rideId || d.bookingId || d.requestId) {
+      await this.jobs.send('calendar.sync', { membershipId }, { startAfterSeconds: 5, singletonKey: `calendar:${membershipId}` }).catch(() => undefined);
+    }
   }
 
   /** Tell specific people by user id (RYDO's own team has no company membership). Same rules as the others. */
@@ -58,8 +66,27 @@ export class NotificationsService {
     return us.length;
   }
 
-  /** Every active admin of a company (Org, HR and Ops admins unless roles are given). */
-  async notifyAdmins(organizationId: string, n: Notice, roles: OrgRoleName[] = [...ADMIN_ROLES]) {
+  /**
+   * Who handles a company's support (issues, safety reports, feedback): its Support team if HR gave anyone that role,
+   * otherwise HR, otherwise the Org admin.
+   */
+  async supportHandlers(organizationId: string): Promise<{ ids: string[]; by: 'SUPPORT_AGENT' | 'HR_ADMIN' | 'ORG_ADMIN' | null }> {
+    for (const role of ['SUPPORT_AGENT', 'HR_ADMIN', 'ORG_ADMIN'] as const) {
+      const ms = await this.prisma.membership.findMany({ where: { organizationId, status: 'ACTIVE', roles: { some: { role } } }, select: { id: true } });
+      if (ms.length) return { ids: ms.map((m) => m.id), by: role };
+    }
+    return { ids: [], by: null };
+  }
+
+  /** Tells whoever handles the company's support (see supportHandlers). */
+  async notifySupport(organizationId: string, n: Notice) {
+    const { ids } = await this.supportHandlers(organizationId);
+    await this.notifyMany(ids, n);
+    return ids.length;
+  }
+
+  /** Every active admin of a company (Org, HR and Ops admins unless roles are given; the Support team is told through notifySupport). */
+  async notifyAdmins(organizationId: string, n: Notice, roles: OrgRoleName[] = ADMIN_ROLES.filter((r) => r !== 'SUPPORT_AGENT')) {
     const admins = await this.prisma.membership.findMany({ where: { organizationId, status: 'ACTIVE', roles: { some: { role: { in: roles } } } }, select: { id: true } });
     await this.notifyMany(admins.map((a) => a.id), n);
     return admins.length;

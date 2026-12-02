@@ -56,7 +56,8 @@ describe('Push notifications', () => {
       push.sent.length = 0;
       await api(app).post('/api/v1/me/issues').set(w.as('priya')).send({ category: 'APP_BUG', description: 'The map did not load for me today.' }).expect(200);
       const hrPush = push.sent.find((p) => p.tokens.includes(tok('hr-a')));
-      expect(hrPush?.tokens.sort()).toEqual(expect.arrayContaining([tok('hr-a'), tok('hr-b'), tok('ops-a')]));
+      expect(hrPush?.tokens.sort()).toEqual(expect.arrayContaining([tok('hr-a'), tok('hr-b')]));
+      expect(hrPush?.tokens).not.toContain(tok('ops-a')); // issues go to support (HR here), not to Ops
       expect(hrPush?.msg).toMatchObject({ title: 'New issue: App problem', data: { type: 'ISSUE_REPORTED' } });
       expect(hrPush?.tokens).not.toContain(tok('k0')); // not a rider's phone
     });

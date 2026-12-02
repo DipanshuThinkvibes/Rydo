@@ -8,6 +8,8 @@ import { DocumentExpiryService } from '../drivers/document-expiry.service';
 import { TripService } from '../tracking/trip.service';
 import { WaitlistService } from '../commute/waitlist.service';
 import { CommuteService } from '../commute/commute.service';
+import { CalendarModule } from '../calendar/calendar.module';
+import { CalendarService } from '../calendar/calendar.service';
 
 const TZ = 'Asia/Kolkata';
 
@@ -24,6 +26,7 @@ export class JobsRegistry implements OnApplicationBootstrap {
     private readonly trips: TripService,
     private readonly waitlist: WaitlistService,
     private readonly commute: CommuteService,
+    private readonly calendar: CalendarService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -43,8 +46,13 @@ export class JobsRegistry implements OnApplicationBootstrap {
     await this.trips.retention().catch((e) => this.log.error(`GPS partitions: ${(e as Error).message}`));
     // Sent per request with a delay: the driver didn't answer in time.
     await this.jobs.work<{ requestId: string }>('requests.expire', (d) => this.booking.expire(d.requestId));
+    // Google Calendar: after a ride change that touched this person, and every 10 minutes for everyone connected
+    // (rides the planner makes overnight, seat counts, plans stopped without a notice).
+    await this.jobs.work<{ membershipId: string }>('calendar.sync', async (d) => void (await this.calendar.sync(d.membershipId)));
+    await this.jobs.work('calendar.sync-all', async () => this.log.log(`Calendar: ${JSON.stringify(await this.calendar.syncAll())}`));
+    await this.jobs.schedule('calendar.sync-all', '*/10 * * * *', TZ);
   }
 }
 
-@Module({ imports: [RidesModule, DriversModule], providers: [JobsRegistry] })
+@Module({ imports: [RidesModule, DriversModule, CalendarModule], providers: [JobsRegistry] })
 export class JobsModule {}

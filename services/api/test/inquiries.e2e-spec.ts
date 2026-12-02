@@ -3,7 +3,7 @@ import { api, createApp, FakeMessages, resetDb, signIn } from './helpers';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { buildWorld, World } from './world';
 
-const form = { companyName: 'Globex Labs', contactName: 'Asha Rao', workEmail: 'Asha@Globex.com', phone: '+91 98765 43210', companySize: '201-1000', city: 'Pune', message: 'We would like to try RYDO for our two offices.', website: '', consent: true };
+const form = { companyName: 'Globex Labs', contactName: 'Asha Rao', contactDesignation: 'HR Manager', workEmail: 'Asha@Globex.com', phone: '+91 98765 43210', companySize: '201-1000', city: 'Pune', message: 'We would like to try RYDO for our two offices.', website: '', consent: true };
 
 /** "Contact us": a company asks to be onboarded; the RYDO team follows up from the owner console. */
 describe('Onboarding requests (Contact us)', () => {
@@ -31,7 +31,7 @@ describe('Onboarding requests (Contact us)', () => {
     expect(res.body.data).toEqual({ received: true });
     const row = await prisma.onboardingInquiry.findFirstOrThrow();
     id = row.id;
-    expect(row).toMatchObject({ companyName: 'Globex Labs', workEmail: 'asha@globex.com', companySize: '201-1000', city: 'Pune', status: 'NEW' });
+    expect(row).toMatchObject({ companyName: 'Globex Labs', contactDesignation: 'HR Manager', workEmail: 'asha@globex.com', companySize: '201-1000', city: 'Pune', status: 'NEW' });
     const mail = messages.sent.slice(before);
     expect(mail.find((m) => m.to === 'owner@rydo.test')?.subject).toBe('New onboarding request: Globex Labs');
     expect(mail.find((m) => m.to === 'asha@globex.com')?.subject).toBe('We got your request: RYDO');
@@ -47,8 +47,14 @@ describe('Onboarding requests (Contact us)', () => {
     expect(await prisma.onboardingInquiry.count()).toBe(1);
   });
 
+  it('asks for the designation of the contact person', async () => {
+    const res = await api(app).post('/api/v1/public/contact').send({ ...form, companyName: 'No Title Co', contactDesignation: '' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.fields.contactDesignation).toBeDefined();
+  });
+
   it('optional fields can be left empty', async () => {
-    await api(app).post('/api/v1/public/contact').send({ companyName: 'Initech', contactName: 'Bill Lumbergh', workEmail: 'bill@initech.com', companySize: '1-50', phone: '', city: '', message: '', consent: true }).expect(200);
+    await api(app).post('/api/v1/public/contact').send({ companyName: 'Initech', contactName: 'Bill Lumbergh', contactDesignation: 'VP', workEmail: 'bill@initech.com', companySize: '1-50', phone: '', city: '', message: '', consent: true }).expect(200);
     const r = await prisma.onboardingInquiry.findFirstOrThrow({ where: { companyName: 'Initech' } });
     expect(r).toMatchObject({ phone: null, city: null, message: null });
   });
@@ -78,7 +84,7 @@ describe('Onboarding requests (Contact us)', () => {
     await api(app).patch(`/api/v1/admin/platform/inquiries/${id}`).set(w.as('hr')).send({ status: 'CLOSED' }).expect(403);
     const list = await api(app).get('/api/v1/admin/platform/inquiries').set(root()).expect(200);
     expect(list.body.data).toHaveLength(3);
-    expect(list.body.meta.counts).toEqual({ NEW: 3, CONTACTED: 0, ONBOARDED: 0, CLOSED: 0 });
+    expect(list.body.meta.counts).toEqual({ NEW: 3, CONTACTED: 0, COMPLETED: 0, FORM_RECEIVED: 0, ONBOARDED: 0, CLOSED: 0 });
     expect(list.body.data[0]).toHaveProperty('workEmail');
   });
 

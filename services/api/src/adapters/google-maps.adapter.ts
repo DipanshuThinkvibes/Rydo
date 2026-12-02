@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import type { LatLng, PlaceDetails, PlaceSuggestion } from '@rydo/shared';
+import type { LatLng, PlaceDetails, PlaceSuggestion, ReverseResult } from '@rydo/shared';
 import { env } from '../config/env';
 import { AppError } from '../common/app-error';
 import { MapsAdapter, RouteResult } from './maps.adapter';
@@ -69,6 +69,25 @@ export class GoogleMapsAdapter implements MapsAdapter {
       fieldMask: 'id,displayName,formattedAddress,location',
     });
     return { placeId: p.id, label: p.displayName?.text ?? p.formattedAddress ?? '', address: p.formattedAddress ?? '', lat: p.location.latitude, lng: p.location.longitude };
+  }
+
+  /** Google Geocoding API. Needs "Geocoding API" switched on for the server key. */
+  async reverse(point: LatLng): Promise<ReverseResult> {
+    const key = env().GOOGLE_MAPS_API_KEY;
+    if (!key) throw new AppError('MAPS_UNAVAILABLE', 'Maps are not set up yet (GOOGLE_MAPS_API_KEY is empty).', HttpStatus.SERVICE_UNAVAILABLE);
+    const res = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?latlng=${point.lat},${point.lng}&region=in&key=${encodeURIComponent(key)}`);
+    type Res = { status: string; error_message?: string; results?: { formatted_address: string; address_components?: { long_name: string; types: string[] }[] }[] };
+    const body = res.ok ? ((await res.json()) as Res) : null;
+    if (!body || (body.status !== 'OK' && body.status !== 'ZERO_RESULTS')) {
+      this.log.warn(`Google geocode ${res.status} ${body?.status ?? ''} ${body?.error_message ?? ''}`.slice(0, 300));
+      throw new AppError('MAPS_UNAVAILABLE', "Maps didn't answer. Try again in a moment.", HttpStatus.BAD_GATEWAY);
+    }
+    const first = body.results?.[0];
+    if (!first) return { label: 'Pinned location', address: `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}` };
+    // A readable name: skip numbers-only parts (plot or postal codes) and plus codes.
+    const named = (t: string) => first.address_components?.find((c) => c.types.includes(t) && /[A-Za-z]{3}/.test(c.long_name))?.long_name;
+    const label = named('point_of_interest') ?? named('premise') ?? named('route') ?? named('sublocality_level_2') ?? named('sublocality_level_1') ?? named('locality') ?? first.formatted_address.split(',').find((x) => /[A-Za-z]{3}/.test(x) && !/^\s*[A-Z0-9]{4}\+/.test(x))?.trim() ?? 'Pinned location';
+    return { label, address: first.formatted_address };
   }
 
   async route(origin: LatLng, destination: LatLng, stops: LatLng[] = []): Promise<RouteResult> {

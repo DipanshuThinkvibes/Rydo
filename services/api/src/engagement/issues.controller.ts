@@ -24,19 +24,19 @@ export class IssuesController {
   }
 
   @Get('admin/issues')
-  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT')
   async list(@Org() org: OrgContext, @Query(new ZodPipe(issueQuerySchema)) q: IssueQuery) {
     return this.issues.adminList(org, q);
   }
 
   @Get('admin/issues/:id')
-  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT')
   async get(@Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string) {
     return { data: await this.issues.adminGet(org, id) };
   }
 
   @Patch('admin/issues/:id')
-  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT')
   async update(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(issueUpdateSchema)) b: IssueUpdate) {
     return { data: await this.issues.adminUpdate(org, auth.userId, id, b) };
   }

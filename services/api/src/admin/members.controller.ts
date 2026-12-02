@@ -1,8 +1,10 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { EMPLOYEE_ROLES, isAdminAccount, memberListQuerySchema, setRolesSchema, updateMemberSchema, type OrgRoleName } from '@rydo/shared';
+import { addSupportMemberSchema, EMPLOYEE_ROLES, isAdminAccount, memberListQuerySchema, setRolesSchema, SUPPORT_ROLE, updateMemberSchema, type AddSupportMember, type OrgRoleName } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { AppError } from '../common/app-error';
 import { ZodPipe } from '../common/zod.pipe';
 import { Auth, Org, type AuthContext, type OrgContext } from '../common/request-context';
@@ -16,6 +18,7 @@ export class MembersController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     @Inject(MESSAGE_ADAPTER) private readonly messages: MessageAdapter,
+    private readonly notify: NotificationsService,
   ) {}
 
   @Get()
@@ -144,11 +147,72 @@ export class MembersController {
     return { data: { id, status: 'ACTIVE' } };
   }
 
+  /** Who handles the company's support right now: its Support team, or HR while nobody has that role. */
+  @Get('support')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT')
+  async support(@Org() org: OrgContext) {
+    const { ids, by } = await this.notify.supportHandlers(org.organizationId);
+    const people = await this.prisma.membership.findMany({ where: { id: { in: ids } }, select: { id: true, user: { select: { name: true } } } });
+    return { data: { by, people: people.map((m) => ({ membershipId: m.id, name: m.user.name })) } };
+  }
+
+  /**
+   * HR (or the Org admin) adds a new person to the company support team. The account is active at once with the Support
+   * role only: a support account is an admin account, so it never rides or drives. No password is set here; the person
+   * signs in with an email code (or sets a password with "Forgot password").
+   */
+  @Post('support')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
+  async addSupport(@Auth() auth: AuthContext, @Org() org: OrgContext, @Body(new ZodPipe(addSupportMemberSchema)) b: AddSupportMember) {
+    const company = await this.prisma.organization.findUniqueOrThrow({ where: { id: org.organizationId }, select: { name: true, emailDomains: true } });
+    const domainOf = (e: string) => e.split('@')[1] ?? '';
+    if (!company.emailDomains.includes(domainOf(b.email))) {
+      throw new AppError('DOMAIN_MISMATCH', `Use a @${company.emailDomains[0]} work email.`, 400, { email: `Use a @${company.emailDomains[0]} address` });
+    }
+    if (b.managerEmail === b.email || !company.emailDomains.includes(domainOf(b.managerEmail))) {
+      throw new AppError('VALIDATION_ERROR', `The manager's email should be a different @${company.emailDomains[0]} address.`, 400, { managerEmail: `Use a @${company.emailDomains[0]} address` });
+    }
+    if (await this.prisma.user.findUnique({ where: { email: b.email }, select: { id: true } })) {
+      throw new AppError('CONFLICT', 'There is already a RYDO account for this email. A support account needs its own email.', 409, { email: 'Already has a RYDO account' });
+    }
+    await this.checkSeatLimit(org.organizationId);
+    const department = await this.prisma.department.findFirst({ where: { organizationId: org.organizationId, name: { equals: b.department, mode: 'insensitive' } }, select: { id: true } });
+
+    let membershipId: string;
+    try {
+      membershipId = await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({ data: { email: b.email, name: b.fullName, phone: b.phone } });
+        const m = await tx.membership.create({
+          data: { organizationId: org.organizationId, userId: user.id, status: 'ACTIVE', joinedVia: 'ADDED_BY_ADMIN', employeeCode: b.employeeId, departmentId: department?.id ?? null, decidedById: org.membershipId, decidedAt: new Date(), roles: { create: [{ role: SUPPORT_ROLE }] } },
+        });
+        await tx.employeeRegistration.create({
+          data: { organizationId: org.organizationId, userId: user.id, membershipId: m.id, fullName: b.fullName, phone: b.phone, idType: b.idType, idLast4: b.idLast4, employeeId: b.employeeId, designation: b.designation, department: b.department, office: b.office, managerName: b.managerName, managerEmail: b.managerEmail },
+        });
+        await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'SUPPORT_MEMBER_ADDED', entityType: 'membership', entityId: m.id, after: { email: b.email, department: b.department, office: b.office } }, tx);
+        return m.id;
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new AppError('CONFLICT', 'There is already a RYDO account for this email. A support account needs its own email.', 409, { email: 'Already has a RYDO account' });
+      throw e;
+    }
+
+    // The new person hears how to get in. A failed email must not undo the account.
+    await this.messages
+      .sendEmail({ to: b.email, subject: `You're on the ${company.name} support team on RYDO`, text: `Your HR team added you to the ${company.name} support team on RYDO. Sign in on the RYDO website with your work email (${b.email}) using "Sign in with an email code", or set a password with "Forgot password".` })
+      .catch(() => undefined);
+    return { data: { id: membershipId, status: 'ACTIVE', roles: [SUPPORT_ROLE] } };
+  }
+
+  /** The Org admin sets any roles. HR may only give or take away the Support role. */
   @Patch(':id/roles')
-  @OrgScoped('ORG_ADMIN')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
   async setRoles(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(setRolesSchema)) body: { roles: OrgRoleName[] }) {
     const m = await this.inMyCompany(org, id);
     const before = m.roles.map((r) => r.role);
+    if (!org.roles.includes('ORG_ADMIN')) {
+      const changed = [...before.filter((r) => !body.roles.includes(r)), ...body.roles.filter((r) => !before.includes(r))];
+      if (changed.some((r) => r !== 'SUPPORT_AGENT')) throw new AppError('FORBIDDEN', 'HR can give or remove the Support role. Ask your Org admin for other roles.', 403);
+    }
     if (isAdminAccount(body.roles) && body.roles.some((r) => EMPLOYEE_ROLES.includes(r))) {
       throw new AppError('CONFLICT', "An admin account can't also ride or drive. Give this person a separate employee account for that.", 409, { roles: 'Admin roles and rider or driver roles cannot be mixed' });
     }

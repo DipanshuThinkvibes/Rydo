@@ -34,6 +34,7 @@ export class MeService {
       },
       status: m.status,
       roles: m.roles.map((r) => r.role as OrgRoleName),
+      employeeCode: m.employeeCode,
     }));
     const platformRole: 'SUPER_ADMIN' | 'SUPPORT' | null = user.platformRoles.some((p) => p.role === 'SUPER_ADMIN') ? 'SUPER_ADMIN' : user.platformRoles.some((p) => p.role === 'SUPPORT') ? 'SUPPORT' : null;
     return {

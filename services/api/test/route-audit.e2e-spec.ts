@@ -18,6 +18,8 @@ const PUBLIC = new Set([
   'GET /api/v1/public/companies',
   'GET /api/v1/public/invites/:token',
   'POST /api/v1/public/invites/:token/join',
+  'GET /api/v1/public/onboarding/:token',
+  'POST /api/v1/public/onboarding/:token',
 ]);
 
 describe('Route audit', () => {

@@ -102,11 +102,18 @@ describe('Matching and booking', () => {
       expect(only.map((m: { rideId: string }) => m.rideId)).toEqual([womenRide]);
     });
 
-    it('drivers never see their own rides and other companies see nothing', async () => {
+    it('drivers never see their own rides; riders of another company see the rides, first name and company only', async () => {
       expect((await search('rahul')).body.data.some((m: { rideId: string }) => m.rideId === rahulRide)).toBe(false);
+      // Not a member of company A: cannot act inside it.
       await api(app).post('/api/v1/rides/search').set(as('outsider', 'A')).send({ pickup: NEAR, drop: OFFICE, date, fromTime: '08:00', toTime: '09:15' }).expect(403);
+      // From their own company B: every offered ride shows (owner's rule, 2026-12-01).
       const b = await api(app).post('/api/v1/rides/search').set(as('outsider', 'B')).send({ pickup: NEAR, drop: OFFICE, date, fromTime: '08:00', toTime: '09:15' }).expect(200);
-      expect(b.body.data).toHaveLength(0);
+      const found = b.body.data as { rideId: string; company: string; otherCompany: boolean; driver: Record<string, unknown> }[];
+      expect(found.some((m) => m.rideId === rahulRide)).toBe(true);
+      for (const m of found) {
+        expect(m).toMatchObject({ company: 'Company A', otherCompany: true });
+        expect(m.driver).not.toHaveProperty('email');
+      }
     });
   });
 
@@ -118,7 +125,7 @@ describe('Matching and booking', () => {
       expect(res.body.data).toMatchObject({ status: 'PENDING' });
       priyaRequest = res.body.data.id;
       await api(app).post(`/api/v1/rides/${rahulRide}/requests`).set(as('priya')).send({ pickup: NEAR, drop: OFFICE }).expect(409);
-      await api(app).post(`/api/v1/rides/${rahulRide}/requests`).set(as('outsider', 'B')).send({ pickup: NEAR, drop: OFFICE }).expect(404);
+      await api(app).post('/api/v1/rides/00000000-0000-4000-8000-000000000000/requests').set(as('priya')).send({ pickup: NEAR, drop: OFFICE }).expect(404);
       await api(app).post(`/api/v1/rides/${rahulRide}/requests`).set(as('arjun')).send({ pickup: FAR, drop: OFFICE }).expect(409);
       const n = await prisma.notification.findFirst({ where: { type: 'REQUEST_RECEIVED', user: { email: 'rahul@a.test' } } });
       expect(n?.title).toMatch(/priya person wants a seat/);

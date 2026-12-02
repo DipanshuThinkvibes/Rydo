@@ -87,6 +87,7 @@ export class PlatformOrgsController {
         ...this.public(org),
         settings: { ...DEFAULT_ORG_SETTINGS, ...(org.settings as Partial<OrgSettings>) },
         notes: org.notes,
+        details: org.details ?? {},
         stats: stats ?? null,
         admins: admins.map((m) => ({ membershipId: m.id, name: m.user.name, email: m.user.email, status: m.status, roles: m.roles.map((r) => r.role), hasPassword: !!m.user.passwordHash })),
         offices,
@@ -138,11 +139,15 @@ export class PlatformOrgsController {
           contactName: b.contact.name,
           contactEmail: b.contact.email,
           contactPhone: b.contact.phone ?? null,
+          details: b.details as Prisma.InputJsonValue,
         },
       });
+      if (b.inquiryId) await tx.onboardingInquiry.updateMany({ where: { id: b.inquiryId }, data: { status: 'ONBOARDED', organizationId: org.id, handledById: auth.userId } });
       const user = await tx.user.upsert({ where: { email: b.admin.email }, update: passwordHash ? { passwordHash } : {}, create: { email: b.admin.email, name: b.admin.name, passwordHash } });
       const m = await tx.membership.create({ data: { organizationId: org.id, userId: user.id, status: 'ACTIVE', decidedAt: new Date() } });
       await tx.membershipRole.createMany({ data: (['ORG_ADMIN', 'HR_ADMIN'] as const).map((role) => ({ membershipId: m.id, role })) });
+      const teams = [...new Set(b.departments.map((d) => d.trim()).filter(Boolean))];
+      if (teams.length) await tx.department.createMany({ data: teams.map((name) => ({ organizationId: org.id, name })) });
       const defaultIdx = Math.max(0, b.offices.findIndex((o) => o.isDefault));
       for (const [i, o] of b.offices.entries()) {
         await tx.$executeRaw`
@@ -194,10 +199,14 @@ export class PlatformOrgsController {
       const clash = await this.prisma.organization.findFirst({ where: { id: { not: id }, emailDomains: { hasSome: b.emailDomains } } });
       if (clash) throw new AppError('CONFLICT', 'Another company already uses one of these email domains.', 409);
     }
-    const { features, ...rest } = b;
+    const { features, details, ...rest } = b;
     const org = await this.prisma.organization.update({
       where: { id },
-      data: { ...rest, ...(features ? { features: { ...orgFeatures(before.features), ...features } as Prisma.InputJsonValue } : {}) },
+      data: {
+        ...rest,
+        ...(features ? { features: { ...orgFeatures(before.features), ...features } as Prisma.InputJsonValue } : {}),
+        ...(details ? { details: { ...((before.details as object) ?? {}), ...details } as Prisma.InputJsonValue } : {}),
+      },
     });
     const changed = Object.fromEntries(Object.keys(b).map((k) => [k, (before as Record<string, unknown>)[k]]));
     await this.audit.log({ organizationId: id, actorUserId: auth.userId, action: b.status && b.status !== before.status ? 'ORG_STATUS_CHANGED' : 'ORG_UPDATED_BY_RYDO', entityType: 'organization', entityId: id, before: changed, after: b });

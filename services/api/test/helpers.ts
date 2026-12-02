@@ -9,6 +9,7 @@ import { MESSAGE_ADAPTER, MessageAdapter } from '../src/adapters/message.adapter
 import { STORAGE_ADAPTER, StorageAdapter } from '../src/adapters/storage.adapter';
 import { MAPS_ADAPTER, MapsAdapter } from '../src/adapters/maps.adapter';
 import { GOOGLE_IDENTITY, GoogleIdentityAdapter, GoogleProfile } from '../src/adapters/google-identity.adapter';
+import { BusyTime, CalendarAccessRevoked, CalendarEventInput, GOOGLE_CALENDAR, GoogleCalendarAdapter } from '../src/adapters/google-calendar.adapter';
 import { AppError } from '../src/common/app-error';
 import type { LatLng } from '@rydo/shared';
 
@@ -31,6 +32,61 @@ export class FakeGoogle implements GoogleIdentityAdapter {
     const [tag, email, name, verified] = idToken.split("|");
     if (tag !== "gtest" || !email) throw new AppError("UNAUTHENTICATED", "Google could not confirm this sign-in. Please try again.", 401);
     return { email: email.toLowerCase(), emailVerified: verified === "yes", name: name || undefined, subject: "sub-" + email };
+  }
+}
+
+/**
+ * Google Calendar in memory. A code "code-<email>" connects that Google account; busyTimes is what the person's own
+ * calendar shows as busy; revokeEmail() acts as if the person took RYDO's access back in their Google account.
+ */
+export class FakeCalendar implements GoogleCalendarAdapter {
+  calendars = new Map<string, Map<string, CalendarEventInput>>();
+  busyTimes: BusyTime[] = [];
+  revoked = new Set<string>();
+  private n = 0;
+  available() {
+    return true;
+  }
+  authUrl(state: string, redirectUri: string) {
+    return `https://accounts.google.test/auth?state=${encodeURIComponent(state)}&redirect_uri=${encodeURIComponent(redirectUri)}`;
+  }
+  async exchangeCode(code: string) {
+    if (!code.startsWith('code-')) throw new AppError('CALENDAR_DENIED', 'Google did not give access to your calendar. Please try again.', 400);
+    const email = code.slice(5).toLowerCase();
+    return { refreshToken: `rt|${email}|${++this.n}`, email };
+  }
+  async accessToken(refreshToken: string) {
+    if (this.revoked.has(refreshToken) || [...this.revoked].some((r) => r === `email:${refreshToken.split('|')[1]}`)) throw new CalendarAccessRevoked();
+    return `at|${refreshToken}`;
+  }
+  revokeEmail(email: string) {
+    this.revoked.add(`email:${email.toLowerCase()}`);
+  }
+  async createCalendar() {
+    const id = `cal-${++this.n}`;
+    this.calendars.set(id, new Map());
+    return id;
+  }
+  async deleteCalendar(_t: string, calendarId: string) {
+    this.calendars.delete(calendarId);
+  }
+  async busy(_t: string, from: Date, to: Date) {
+    return this.busyTimes.filter((b) => new Date(b.start) < to && new Date(b.end) > from);
+  }
+  async putEvent(_t: string, calendarId: string, eventId: string | null, e: CalendarEventInput) {
+    const id = eventId ?? `ev-${++this.n}`;
+    this.calendars.get(calendarId)?.set(id, e);
+    return id;
+  }
+  async deleteEvent(_t: string, calendarId: string, eventId: string) {
+    this.calendars.get(calendarId)?.delete(eventId);
+  }
+  async revoke(refreshToken: string) {
+    this.revoked.add(refreshToken);
+  }
+  /** Every event in every calendar, for checks. */
+  events(calendarId: string) {
+    return [...(this.calendars.get(calendarId)?.values() ?? [])];
   }
 }
 
@@ -57,6 +113,9 @@ export class FakeMaps implements MapsAdapter {
   async place(placeId: string) {
     return { placeId, label: 'Fake place', address: 'Fake address, Bengaluru', lat: 12.93, lng: 77.62 };
   }
+  async reverse(p: LatLng) {
+    return { label: 'Pinned road', address: `Pinned road near ${p.lat.toFixed(3)}, ${p.lng.toFixed(3)}, Bengaluru` };
+  }
   async route(a: LatLng, b: LatLng) {
     this.calls++;
     const r = 6371000, rad = (d: number) => (d * Math.PI) / 180;
@@ -69,7 +128,10 @@ export class FakeMaps implements MapsAdapter {
 
 export async function createApp() {
   const messages = new FakeMessages();
+  const calendar = new FakeCalendar();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(GOOGLE_CALENDAR)
+    .useValue(calendar)
     .overrideProvider(MESSAGE_ADAPTER)
     .useValue(messages)
     .overrideProvider(STORAGE_ADAPTER)
@@ -83,7 +145,7 @@ export async function createApp() {
   configureApp(app);
   await configureRealtime(app);
   await app.init();
-  return { app, messages, prisma: app.get(PrismaService) };
+  return { app, messages, prisma: app.get(PrismaService), calendar };
 }
 
 export async function resetDb(prisma: PrismaService) {

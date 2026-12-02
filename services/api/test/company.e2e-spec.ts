@@ -20,6 +20,8 @@ describe('Company admin tools', () => {
     tokens[key] = (await signIn(app, messages, email)).accessToken;
   }
   const as = (key: string, org: 'A' | 'B') => ({ Authorization: `Bearer ${tokens[key]}`, 'x-org-id': orgs[org] });
+  let rootToken = '';
+  const root = () => ({ Authorization: `Bearer ${rootToken}` });
 
   beforeAll(async () => {
     ({ app, messages, prisma } = await createApp());
@@ -30,6 +32,9 @@ describe('Company admin tools', () => {
     await person('hrA', 'A', ['HR_ADMIN']);
     await person('riderA', 'A', ['RIDER']);
     await person('adminB', 'B', ['ORG_ADMIN']);
+    const staff = await prisma.user.create({ data: { email: 'owner@rydo.test', name: 'Owner' } });
+    await prisma.platformAdmin.create({ data: { userId: staff.id, role: 'SUPER_ADMIN' } });
+    rootToken = (await signIn(app, messages, 'owner@rydo.test')).accessToken;
   });
   afterAll(() => app.close());
 
@@ -94,21 +99,28 @@ describe('Company admin tools', () => {
     let officeA: string;
 
     it('creates offices with a map point, one default at a time', async () => {
-      officeA = (await api(app).post('/api/v1/admin/offices').set(as('adminA', 'A')).send({ name: 'Bellandur', address: 'Outer Ring Rd', lat: 12.9259, lng: 77.6766, isDefault: true }).expect(201)).body.data.id;
-      await api(app).post('/api/v1/admin/offices').set(as('adminA', 'A')).send({ name: 'Whitefield', address: 'ITPL Main Rd', lat: 12.9857, lng: 77.7307, isDefault: true }).expect(201);
+      officeA = (await api(app).post(`/api/v1/admin/platform/organizations/${orgs.A}/offices`).set(root()).send({ name: 'Bellandur', address: 'Outer Ring Rd', lat: 12.9259, lng: 77.6766, isDefault: true }).expect(201)).body.data.id;
+      await api(app).post(`/api/v1/admin/platform/organizations/${orgs.A}/offices`).set(root()).send({ name: 'Whitefield', address: 'ITPL Main Rd', lat: 12.9857, lng: 77.7307, isDefault: true }).expect(201);
       const list = (await api(app).get('/api/v1/admin/offices').set(as('hrA', 'A')).expect(200)).body.data;
       expect(list).toHaveLength(2);
       expect(list[0]).toMatchObject({ name: 'Whitefield', isDefault: true });
       expect(list.find((o: { name: string }) => o.name === 'Bellandur')).toMatchObject({ isDefault: false, lat: 12.9259, lng: 77.6766 });
     });
 
+    it('only RYDO changes them; the company only reads them', async () => {
+      const refused = await api(app).post('/api/v1/admin/offices').set(as('adminA', 'A')).send({ name: 'Mine', address: 'My road 1', lat: 1, lng: 1 }).expect(403);
+      expect(refused.body.error.message).toContain('set up by RYDO');
+      await api(app).delete(`/api/v1/admin/offices/${officeA}`).set(as('hrA', 'A')).expect(403);
+      await api(app).post(`/api/v1/admin/platform/organizations/${orgs.A}/offices`).set(as('adminA', 'A')).send({ name: 'Mine', address: 'My road 1', lat: 1, lng: 1 }).expect(403);
+    });
+
     it('another company cannot see, edit or delete them', async () => {
       expect((await api(app).get('/api/v1/admin/offices').set(as('adminB', 'B')).expect(200)).body.data).toHaveLength(0);
       expect((await api(app).get('/api/v1/admin/offices').set(as('riderA', 'A')).expect(200)).body.data).toHaveLength(2);
       await api(app).post('/api/v1/admin/offices').set(as('riderA', 'A')).send({ name: 'Nope', address: 'Nope road', lat: 1, lng: 1 }).expect(403);
-      await api(app).patch(`/api/v1/admin/offices/${officeA}`).set(as('adminB', 'B')).send({ name: 'Hacked', address: 'x x x', lat: 0, lng: 0 }).expect(404);
-      await api(app).delete(`/api/v1/admin/offices/${officeA}`).set(as('adminB', 'B')).expect(404);
-      await api(app).delete(`/api/v1/admin/offices/${officeA}`).set(as('adminA', 'A')).expect(200);
+      await api(app).patch(`/api/v1/admin/platform/organizations/${orgs.B}/offices/${officeA}`).set(root()).send({ name: 'Hacked', address: 'x x x', lat: 0, lng: 0 }).expect(404);
+      await api(app).delete(`/api/v1/admin/platform/organizations/${orgs.B}/offices/${officeA}`).set(root()).expect(404);
+      await api(app).delete(`/api/v1/admin/platform/organizations/${orgs.A}/offices/${officeA}`).set(root()).expect(200);
     });
   });
 
@@ -117,9 +129,10 @@ describe('Company admin tools', () => {
     let deptB: string;
 
     it('creates departments and refuses duplicates', async () => {
-      deptA = (await api(app).post('/api/v1/admin/departments').set(as('hrA', 'A')).send({ name: 'Engineering' }).expect(201)).body.data.id;
-      deptB = (await api(app).post('/api/v1/admin/departments').set(as('adminB', 'B')).send({ name: 'Engineering' }).expect(201)).body.data.id;
-      const dup = await api(app).post('/api/v1/admin/departments').set(as('hrA', 'A')).send({ name: 'Engineering' }).expect(409);
+      deptA = (await api(app).post(`/api/v1/admin/platform/organizations/${orgs.A}/departments`).set(root()).send({ name: 'Engineering' }).expect(201)).body.data.id;
+      deptB = (await api(app).post(`/api/v1/admin/platform/organizations/${orgs.B}/departments`).set(root()).send({ name: 'Engineering' }).expect(201)).body.data.id;
+      await api(app).post('/api/v1/admin/departments').set(as('hrA', 'A')).send({ name: 'Sales' }).expect(403);
+      const dup = await api(app).post(`/api/v1/admin/platform/organizations/${orgs.A}/departments`).set(root()).send({ name: 'Engineering' }).expect(409);
       expect(dup.body.error.code).toBe('CONFLICT');
     });
 
@@ -132,7 +145,8 @@ describe('Company admin tools', () => {
     });
 
     it('deleting a department leaves its people without one', async () => {
-      await api(app).delete(`/api/v1/admin/departments/${deptA}`).set(as('hrA', 'A')).expect(200);
+      await api(app).delete(`/api/v1/admin/departments/${deptA}`).set(as('hrA', 'A')).expect(403);
+      await api(app).delete(`/api/v1/admin/platform/organizations/${orgs.A}/departments/${deptA}`).set(root()).expect(200);
       expect((await prisma.membership.findUniqueOrThrow({ where: { id: ms.riderA } })).departmentId).toBeNull();
     });
 

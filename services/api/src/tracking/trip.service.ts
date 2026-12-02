@@ -337,7 +337,10 @@ export class TripService {
       RETURNING id`;
     await this.audit.log({ organizationId: org.organizationId, actorUserId, action: 'SOS_RAISED', entityType: 'sos_event', entityId: row.id, after: { rideId } });
     const who = (await this.prisma.membership.findUniqueOrThrow({ where: { id: v.membershipId }, include: { user: { select: { name: true } } } })).user.name;
-    const admins = await this.prisma.membership.findMany({ where: { organizationId: org.organizationId, status: 'ACTIVE', roles: { some: { role: { in: [...ADMIN_ROLES] } } } }, select: { id: true } });
+    // The driver's company and every booked rider's company (in the shared network they can differ).
+    const riderOrgs = await this.prisma.booking.findMany({ where: { rideId, status: { in: ['CONFIRMED', 'BOARDED'] } }, select: { organizationId: true } });
+    const orgIds = [...new Set([org.organizationId, ride.organizationId, ...riderOrgs.map((x) => x.organizationId)])];
+    const admins = await this.prisma.membership.findMany({ where: { organizationId: { in: orgIds }, status: 'ACTIVE', roles: { some: { role: { in: [...ADMIN_ROLES] } } } }, select: { id: true } });
     for (const a of admins) {
       await this.notify.notifyMembership(a.id, { type: 'SOS', title: `SOS from ${who}`, body: `${who} pressed SOS during a ride (${ride.originLabel} → ${ride.destinationLabel}). Open Rides to see where they are and call them.`, data: { rideId, sosId: row.id }, email: true });
     }

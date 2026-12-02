@@ -61,7 +61,7 @@ describe('Driver verification', () => {
     await upload('rahul', { kind: 'DRIVING_LICENSE', number: 'KA0120190001234', expiresAt: nextYear }, Buffer.from('x'), 'text/plain').expect(400);
     const old = await upload('rahul', { kind: 'DRIVING_LICENSE', number: 'KA0120190001234', expiresAt: '2020-01-01' }).expect(400);
     expect(old.body.error.fields.expiresAt).toBeDefined();
-    const noVehicle = await upload('rahul', { kind: 'VEHICLE_RC', number: 'RC123456', expiresAt: nextYear }).expect(400);
+    const noVehicle = await upload('rahul', { kind: 'VEHICLE_RC', number: 'KA01AB1234', expiresAt: nextYear }).expect(400);
     expect(noVehicle.body.error.fields.vehicleId).toBeDefined();
   });
 
@@ -72,7 +72,7 @@ describe('Driver verification', () => {
   });
 
   it('HR sees the driver in the review queue; other companies do not', async () => {
-    await upload('rahul', { kind: 'VEHICLE_RC', number: 'RC-KA01AB1234', expiresAt: nextYear, vehicleId }, Buffer.from('%PDF-1.4'), 'application/pdf').expect(201);
+    await upload('rahul', { kind: 'VEHICLE_RC', number: 'KA01AB1234', expiresAt: nextYear, vehicleId }, Buffer.from('%PDF-1.4'), 'application/pdf').expect(201);
     await upload('rahul', { kind: 'INSURANCE', number: 'POL-998877', expiresAt: nextYear, vehicleId }).expect(201);
     // the rest of the checklist: profile photo, both sides of the licence, three vehicle photos, safety guidelines
     const rahulUser = await prisma.membership.findUniqueOrThrow({ where: { id: ms.rahul } });

@@ -19,6 +19,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { EngagementModule } from './engagement/engagement.module';
 import { InquiriesModule } from './inquiries/inquiries.module';
 import { RegistrationModule } from './registration/registration.module';
+import { CalendarModule } from './calendar/calendar.module';
 import { HealthController } from './health/health.controller';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 
@@ -39,6 +40,7 @@ import { ApiExceptionFilter } from './common/api-exception.filter';
     EngagementModule,
     InquiriesModule,
     RegistrationModule,
+    CalendarModule,
     JobsModule,
   ],
   controllers: [HealthController],

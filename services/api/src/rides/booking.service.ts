@@ -7,6 +7,7 @@ import { AppError } from '../common/app-error';
 import { NotificationsService } from '../notifications/notifications.service';
 import { JOB_QUEUE, JobQueue } from '../adapters/job-queue';
 import { MatchingService } from './matching.service';
+import { rideOrgIds } from '../tenancy/network';
 import { WaitlistService } from '../commute/waitlist.service';
 
 interface OrgRef {
@@ -47,7 +48,7 @@ export class BookingService {
   // ── Rider asks for seats ──
 
   async request(org: OrgRef, rideId: string, b: RideRequestInput, actorUserId?: string) {
-    const ride = await this.prisma.ride.findFirst({ where: { id: rideId, organizationId: org.organizationId } });
+    const ride = await this.prisma.ride.findFirst({ where: { id: rideId, organizationId: { in: await rideOrgIds(this.prisma, org.organizationId) } } });
     if (!ride) throw new AppError('NOT_FOUND', 'Ride not found.', 404);
     if (ride.driverMembershipId === org.membershipId) throw new AppError('CONFLICT', "You can't book your own ride.", 409);
     if (ride.status !== 'SCHEDULED' || ride.departAt <= new Date()) throw new AppError('CONFLICT', 'This ride is no longer taking requests.', 409);

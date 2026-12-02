@@ -66,15 +66,16 @@ export class CommuteService {
 
   // ── the week ──
 
-  private async days(organizationId: string, count: number) {
+  /** Dates from today (or from a given day, for the month calendar), in the company's time zone. */
+  private async days(organizationId: string, count: number, from?: string) {
     return (await this.prisma.$queryRaw<{ d: string }[]>`
       SELECT to_char(d::date, 'YYYY-MM-DD') AS d FROM organizations o,
-        generate_series((now() AT TIME ZONE o.timezone)::date, (now() AT TIME ZONE o.timezone)::date + ${count - 1}::int, interval '1 day') d
+        generate_series(COALESCE(${from ?? null}::date, (now() AT TIME ZONE o.timezone)::date), COALESCE(${from ?? null}::date, (now() AT TIME ZONE o.timezone)::date) + ${count - 1}::int, interval '1 day') d
       WHERE o.id = ${organizationId}::uuid ORDER BY d`).map((r) => r.d);
   }
 
-  async week(org: Org, count = 14): Promise<CommuteDayView[]> {
-    const dates = await this.days(org.organizationId, count);
+  async week(org: Org, count = 14, from?: string): Promise<CommuteDayView[]> {
+    const dates = await this.days(org.organizationId, count, from);
     const [rows, legs, waits] = await Promise.all([
       this.prisma.commuteDay.findMany({ where: { membershipId: org.membershipId, date: { gte: new Date(`${dates[0]}T00:00:00Z`), lte: new Date(`${dates[dates.length - 1]}T00:00:00Z`) } } }),
       this.prisma.$queryRaw<{ day: string; direction: Leg; state: 'BOOKED' | 'REQUESTED'; rideId: string; driverName: string; departAt: Date }[]>`
