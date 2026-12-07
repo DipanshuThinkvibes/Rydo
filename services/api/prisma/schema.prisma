@@ -708,6 +708,7 @@ model Booking {
   boardedAt         DateTime?                            @map("boarded_at") @db.Timestamptz
   cancelledAt       DateTime?                            @map("cancelled_at") @db.Timestamptz
   lateCancel        Boolean                              @default(false) @map("late_cancel")   // inside the free-cancel window
+  cancelReason      String?                              @map("cancel_reason") @db.VarChar(200)   // why the rider cancelled
   costShareEst      Decimal?                             @map("cost_share_est") @db.Decimal(10, 2) // estimate only in Release 1
   createdAt         DateTime                             @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime                             @updatedAt @map("updated_at") @db.Timestamptz

@@ -131,8 +131,9 @@ export class DriverController {
   }
 
   @Patch('profile')
-  async update(@Org() org: OrgContext, @Body(new ZodPipe(driverProfileSchema)) body: DriverProfileInput) {
+  async update(@Auth() auth: AuthContext, @Org() org: OrgContext, @Body(new ZodPipe(driverProfileSchema)) body: DriverProfileInput) {
     const p = await this.mustHaveProfile(org);
+    await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'DRIVER_PROFILE_UPDATED', entityType: 'driver_profile', entityId: p.id, before: body.preferences ? { preferences: p.preferences } : undefined, after: body });
     await this.prisma.driverProfile.update({
       where: { id: p.id },
       data: {
@@ -166,7 +167,7 @@ export class DriverController {
   }
 
   @Patch('vehicles/:id')
-  async updateVehicle(@Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(vehicleSchema)) v: VehicleInput) {
+  async updateVehicle(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(vehicleSchema)) v: VehicleInput) {
     const p = await this.mustHaveProfile(org);
     const old = p.vehicles.find((x) => x.id === id);
     if (!old) throw new AppError('NOT_FOUND', 'Vehicle not found.', 404);
@@ -177,6 +178,7 @@ export class DriverController {
       await tx.vehicle.update({ where: { id }, data: { ...v, ...(changedIdentity ? { checkStatus: 'PENDING', checkedAt: null, checkResults: Prisma.DbNull } : {}) } });
       if (changedIdentity && p.status !== 'VERIFIED' && p.applicationStatus === 'WITH_HR') await tx.driverProfile.update({ where: { id: p.id }, data: { applicationStatus: 'DRAFT', submittedAt: null } });
     });
+    await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'VEHICLE_UPDATED', entityType: 'vehicle', entityId: id, before: { make: old.make, model: old.model, color: old.color, plateNumber: old.plateNumber, seatCapacity: old.seatCapacity, isDefault: old.isDefault }, after: { make: v.make, model: v.model, color: v.color, plateNumber: v.plateNumber, seatCapacity: v.seatCapacity, isDefault: v.isDefault } });
     return { data: await this.fresh(org) };
   }
 

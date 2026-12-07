@@ -3,10 +3,10 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Alert } from '@/lib/dialog';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { LiveRide } from '@rydo/shared';
+import { DRIVER_CANCEL_REASONS, type LiveRide } from '@rydo/shared';
 import { colors } from '@/lib/theme';
 import { api, errText } from '@/lib/api';
-import { dayOf, etaSeconds, fmtDistance, fmtTime, firstName, metersBetween, progressAlong, shortName, toPath } from '@/lib/format';
+import { dayOf, etaSeconds, startWindow, fmtDistance, fmtTime, firstName, metersBetween, progressAlong, shortName, toPath } from '@/lib/format';
 import { openLongStop, useData, useLiveRide, useNow } from '@/lib/hooks';
 import { confirmSos, openDirections } from '@/lib/safety';
 import { useGpsSender } from '@/lib/location';
@@ -16,6 +16,7 @@ import { Icon } from '@/components/icons';
 import { RouteMap, type MapMarker } from '@/components/route-map';
 import { Stars } from '@/components/stars';
 import { Avatar, BackButton, Badge, Button, Card, Label, Loading, Notice, RoundButton, s, Sheet } from '@/components/ui';
+import { CancelSheet } from '@/components/cancel-sheet';
 
 type Rider = LiveRide['riders'][number];
 
@@ -47,9 +48,10 @@ function Gone() {
 function BeforeStart({ live, ride, onChange }: { live: LiveRide; ride: ManagedRide; onChange: () => void }) {
   const now = useNow(10_000);
   const [busy, setBusy] = useState<string | null>(null);
-  const startFrom = new Date(ride.departAt).getTime() - 30 * 60_000;
+  const win = startWindow(ride.departAt, now);
   const cancelled = live.ride.status === 'CANCELLED';
 
+  const [cancelling, setCancelling] = useState(false);
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
     try {
@@ -112,24 +114,31 @@ function BeforeStart({ live, ride, onChange }: { live: LiveRide; ride: ManagedRi
           {!cancelled && (
             <>
               <Button
-                label={now >= startFrom ? 'Start trip' : `You can start from ${fmtTime(new Date(startFrom))}`}
+                label={win.label}
                 variant="lime"
-                disabled={now < startFrom}
+                disabled={!win.open}
                 loading={busy === 'start'}
                 onPress={() => act('start', () => api('POST', `/rides/${ride.id}/start`))}
               />
               <Pressable
                 accessibilityRole="button"
-                onPress={() =>
-                  Alert.alert('Cancel this ride?', ride.riders.length ? 'Booked riders are told at once. Cancelling late lowers your reliability score.' : 'Nobody is booked yet.', [
-                    { text: 'Keep ride', style: 'cancel' },
-                    { text: 'Cancel ride', style: 'destructive', onPress: () => act('cancel', () => api('POST', `/rides/${ride.id}/cancel`, {})) },
-                  ])
-                }
+                onPress={() => setCancelling(true)}
                 style={{ alignSelf: 'center', padding: 8 }}
               >
                 <Text style={{ color: colors.danger, fontWeight: '800', textDecorationLine: 'underline' }}>Cancel ride</Text>
               </Pressable>
+              <CancelSheet
+                visible={cancelling}
+                title="Why are you cancelling this ride?"
+                reasons={DRIVER_CANCEL_REASONS}
+                note={ride.riders.length ? 'Booked riders are told the reason at once. Cancelling late lowers your reliability score.' : 'Nobody is booked yet.'}
+                confirmLabel="Cancel ride"
+                onClose={() => setCancelling(false)}
+                onConfirm={async (body) => {
+                  setCancelling(false);
+                  await act('cancel', () => api('POST', `/rides/${ride.id}/cancel`, body));
+                }}
+              />
             </>
           )}
         </ScrollView>

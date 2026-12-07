@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { RideAlternatives, RideMatch, RideSearch } from '@rydo/shared';
+import { NEARBY_VEHICLE_RADIUS_M, type NearbyVehicle, type RideAlternatives, type RideMatch, type RideSearch } from '@rydo/shared';
 import { colors } from '@/lib/theme';
 import { api, errText } from '@/lib/api';
 import { dayLabel, dayWord, fmtClock, fmtDistance, fmtTime, firstName, shortName, toPath } from '@/lib/format';
@@ -25,6 +25,8 @@ export default function Results() {
   const [waitDone, setWaitDone] = useState(false);
   const [waitBusy, setWaitBusy] = useState(false);
   const [card, setCard] = useState<string | null>(null);
+  /** Colleagues' cars and bikes within 5 km of the pickup (under way or leaving soon), shown on the map. */
+  const [around, setAround] = useState<NearbyVehicle[] | null>(null);
   const [blocked, setBlocked] = useState<string[]>([]);
   // Preferred-driver changes made here, on top of what the search returned (same as the web ♥).
   const [fav, setFav] = useState<Record<string, boolean>>({});
@@ -48,6 +50,16 @@ export default function Results() {
     [blocked, results],
   );
   const few = shown.length < 3;
+  useEffect(() => {
+    if (!search) return;
+    let alive = true;
+    setAround(null);
+    api<NearbyVehicle[]>('GET', `/rides/nearby?lat=${search.pickup.lat}&lng=${search.pickup.lng}`).then((v) => alive && setAround(v), () => alive && setAround([]));
+    return () => {
+      alive = false;
+    };
+  }, [search?.pickup.lat, search?.pickup.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!search || !few) return setAlt(null);
     let alive = true;
@@ -90,7 +102,11 @@ export default function Results() {
     { id: 'drop', at: search.drop, kind: 'end', label: shortName(search.drop.label.split(',')[0]) },
     // A nearby suggestion: where the rider meets the car on the driver's route.
     ...(chosen?.nearby ? [{ id: 'meet', at: chosen.pickupPoint, kind: 'place' as const, icon: 'pin' as const, isDefault: true, label: 'Meet the car here' }] : []),
+    // Vehicles around the pickup (no names; positions rounded to ~300 m by the API).
+    ...(around ?? []).map((v) => ({ id: `near-${v.rideId}`, at: v.at, kind: 'car' as const, inkCar: true })),
   ];
+  const aroundCount = around?.length ?? 0;
+  const aroundText = around === null ? null : aroundCount ? `${aroundCount} ${aroundCount === 1 ? 'vehicle' : 'vehicles'} within ${NEARBY_VEHICLE_RADIUS_M / 1000} km of your pickup` : `No vehicles within ${NEARBY_VEHICLE_RADIUS_M / 1000} km of your pickup right now`;
   const firstNearby = shown.findIndex((m) => m.nearby);
 
   async function request(m: RideMatch) {
@@ -141,6 +157,12 @@ export default function Results() {
           <Text accessibilityRole="header" style={[s.h2, { flex: 1 }]}>{title}</Text>
           <Text style={s.small}>{shown.length} {shown.length === 1 ? 'ride' : 'rides'}</Text>
         </View>
+        {aroundText ? (
+          <View accessibilityRole="text" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Icon name="car" size={16} color={aroundCount ? colors.ink : colors.muted} />
+            <Text style={[s.small, { flex: 1, color: aroundCount ? colors.ink : colors.muted }]}>{aroundText}{aroundCount ? ' · on the map' : ''}</Text>
+          </View>
+        ) : null}
         {/* The trip searched, with a swap button: the way back in one tap. */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.surface }}>
           <View style={{ flex: 1, minWidth: 0 }}>

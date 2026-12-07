@@ -19,8 +19,8 @@ const GROUPS: { title?: string; items: Item[] }[] = [
   {
     // Home, Find a ride, My week, Drive and Chat are on the tabs and Home; the profile opens from the picture on Home.
     items: [
-      // My rides (the trips list) is a bottom tab now; Drive moved here from the tabs.
-      { href: '/drive', label: 'Drive', icon: 'wheel', member: true },
+      // Licence, vehicles and ride rules (the Drive page opens from Home's Ride / Drive switch).
+      { href: '/driver-info', label: 'Driver information', icon: 'wheel', member: true },
       { href: '/history', label: 'Ride history', icon: 'clock', member: true },
       { href: '/settings/role', label: 'My roles', icon: 'car', member: true },
       { href: '/settings', label: 'Preferences', icon: 'settings' },
@@ -34,7 +34,6 @@ const GROUPS: { title?: string; items: Item[] }[] = [
       { href: '/settings/safety', orgOnly: true, label: 'Safety & privacy', icon: 'shield' },
       { href: '/issues', orgOnly: true, label: 'Report an issue', icon: 'flag' },
       { href: '/feedback', orgOnly: true, label: 'Feedback', icon: 'star' },
-      { href: '/surveys', label: 'Surveys', icon: 'clipboard', member: true },
       { href: '/notifications', orgOnly: true, label: 'Notifications', icon: 'bell' },
     ],
   },
@@ -51,7 +50,6 @@ const GROUPS: { title?: string; items: Item[] }[] = [
       { href: '/manage/activity', label: 'Activity', icon: 'clock', roles: ['ORG_ADMIN', 'HR_ADMIN'] },
       { href: '/manage/issues', label: 'Issues', icon: 'flag', roles: ['ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN'] },
       { href: '/manage/feedback', label: 'Feedback', icon: 'star', roles: ['ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN'] },
-      { href: '/manage/surveys', label: 'Surveys', icon: 'clipboard', roles: ['ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN'] },
       { href: '/manage/announcements', label: 'Announcements', icon: 'megaphone', roles: ['ORG_ADMIN', 'HR_ADMIN'] },
     ],
   },

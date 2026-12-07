@@ -1,3 +1,4 @@
+import { DRIVER_CANCEL_REASONS } from '@rydo/shared';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -5,12 +6,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/lib/theme';
 import { api, errText } from '@/lib/api';
 import { Alert } from '@/lib/dialog';
-import { fmtDay, fmtKm, fmtMin, fmtTime, shortName, toPath } from '@/lib/format';
+import { fmtDay, fmtKm, fmtMin, fmtTime, shortName, startWindow, toPath } from '@/lib/format';
 import { useData, useNow } from '@/lib/hooks';
 import type { ManagedRide } from '@/lib/types';
 import { Icon } from '@/components/icons';
 import { RouteMap, type MapMarker } from '@/components/route-map';
 import { Avatar, BackButton, Badge, Button, Card, Label, Loading, Notice, s } from '@/components/ui';
+import { CancelSheet } from '@/components/cancel-sheet';
 
 const STATUS: Record<ManagedRide['status'], { label: string; tone: 'lime' | 'warning' | 'success' | 'neutral' | 'danger' }> = {
   SCHEDULED: { label: 'Upcoming', tone: 'lime' },
@@ -26,6 +28,7 @@ export default function DriverRide() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
   const now = useNow(15_000);
   const [refreshing, setRefreshing] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const { data: ride, reload, error } = useData(() => api<ManagedRide>('GET', `/rides/${rideId}/manage`), [rideId], 15_000);
 
@@ -50,7 +53,8 @@ export default function DriverRide() {
   const live = ride.status === 'IN_PROGRESS';
   // A started trip can still be cancelled while nobody is on board (the API checks the same).
   const canCancel = upcoming || (live && !ride.riders.some((r) => r.status === 'BOARDED' || r.status === 'COMPLETED'));
-  const canStart = upcoming && now >= new Date(ride.departAt).getTime() - 30 * 60_000;
+  const win = startWindow(ride.departAt, now);
+  const canStart = upcoming && win.open;
   const look = STATUS[ride.status];
 
   const run = async (key: string, fn: () => Promise<unknown>, after?: () => void) => {
@@ -66,11 +70,7 @@ export default function DriverRide() {
     }
   };
   const start = () => (live ? router.push({ pathname: '/driving/[rideId]', params: { rideId: ride.id } }) : run('start', () => api('POST', `/rides/${ride.id}/start`), () => router.push({ pathname: '/driving/[rideId]', params: { rideId: ride.id } })));
-  const cancel = () =>
-    Alert.alert('Cancel this ride?', ride.riders.length ? `${ride.riders.length} booked ${ride.riders.length === 1 ? 'rider is' : 'riders are'} told and can find another ride.` : 'Nobody has booked it yet.', [
-      { text: 'Keep the ride', style: 'cancel' },
-      { text: 'Cancel ride', style: 'destructive', onPress: () => run('cancel', () => api('POST', `/rides/${ride.id}/cancel`, { reason: 'Cancelled by the driver' })) },
-    ]);
+  const cancel = () => setCancelling(true);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -103,7 +103,7 @@ export default function DriverRide() {
         {upcoming || live ? (
           <View style={{ gap: 10 }}>
             <Button
-              label={live ? 'Continue trip' : canStart ? 'Start trip' : `You can start from ${fmtTime(new Date(new Date(ride.departAt).getTime() - 30 * 60_000))}`}
+              label={live ? 'Continue trip' : win.label}
               variant="lime"
               disabled={!live && !canStart}
               loading={busy === 'start'}
@@ -157,6 +157,18 @@ export default function DriverRide() {
           ))}
         </View>
       </ScrollView>
+      <CancelSheet
+        visible={cancelling}
+        title="Why are you cancelling this ride?"
+        reasons={DRIVER_CANCEL_REASONS}
+        note={ride.riders.length ? `${ride.riders.length} booked ${ride.riders.length === 1 ? 'rider is' : 'riders are'} told the reason and can find another ride. Cancelling late lowers your reliability score.` : 'Nobody has booked it yet.'}
+        confirmLabel="Cancel ride"
+        onClose={() => setCancelling(false)}
+        onConfirm={async (body) => {
+          setCancelling(false);
+          await run('cancel', () => api('POST', `/rides/${ride.id}/cancel`, body));
+        }}
+      />
     </SafeAreaView>
   );
 }

@@ -1,3 +1,4 @@
+import { AuditService } from '../audit/audit.service';
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Inject, Param, ParseUUIDPipe, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
@@ -27,6 +28,7 @@ export class ProfileController {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter,
+    private readonly audit: AuditService,
   ) {}
 
   private async photoUrl(key: string | null) {
@@ -75,6 +77,7 @@ export class ProfileController {
     const ok = new RegExp(`^users/${auth.userId}/photo-[0-9a-f-]{36}\\.(jpg|png|webp)$`).test(b.key);
     if (!ok) throw new AppError('VALIDATION_ERROR', 'That is not one of your photo uploads.', 400, { key: 'Invalid key' });
     await this.prisma.user.update({ where: { id: auth.userId }, data: { photoKey: b.key } });
+    await this.audit.logForUser(auth.userId, { action: 'PROFILE_PHOTO_CHANGED' });
     return { data: { photoUrl: await this.photoUrl(b.key) } };
   }
 
@@ -88,6 +91,7 @@ export class ProfileController {
   @Delete('me/photo')
   async removePhoto(@Auth() auth: AuthContext) {
     await this.prisma.user.update({ where: { id: auth.userId }, data: { photoKey: null } });
+    await this.audit.logForUser(auth.userId, { action: 'PROFILE_PHOTO_REMOVED' });
     return { data: { photoUrl: null } };
   }
 

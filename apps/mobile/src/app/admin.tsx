@@ -341,9 +341,8 @@ function AdminTools({ roles }: { roles: OrgRoleName[] }) {
   const rows: { title: string; sub: string; href: Href; show: boolean }[] = [
     { title: 'All employees', sub: 'Search, departments, roles, suspend', href: '/manage/employees', show: has('ORG_ADMIN', 'HR_ADMIN') },
     { title: 'Announcements', sub: 'Send and see what was sent', href: '/manage/announcements', show: true },
-    { title: 'Surveys', sub: 'Create, publish and read results', href: '/manage/surveys', show: true },
     { title: 'Feedback', sub: 'Insights and everything employees sent', href: '/manage/feedback', show: true },
-    { title: 'Reports', sub: 'Rides, seats, CO₂, top drivers', href: '/manage/reports', show: true },
+    { title: 'Reports', sub: 'Rides, seats, busiest days, top drivers', href: '/manage/reports', show: true },
     { title: 'Company and ride rules', sub: 'Name, email domains, logo, rules', href: '/manage/company', show: true },
     { title: 'Offices and teams', sub: 'Offices on the map, departments', href: '/manage/structure', show: true },
     { title: 'Activity log', sub: 'Every admin action, newest first', href: '/manage/activity', show: has('ORG_ADMIN', 'HR_ADMIN') },

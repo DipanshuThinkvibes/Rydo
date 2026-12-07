@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
-import { REALTIME_EVENTS, type LiveRide, type LocationPoint, type OrgRoleName, type RatingInput } from '@rydo/shared';
+import { REALTIME_EVENTS, RIDE_START_EARLY_MIN, RIDE_START_LATE_MIN, type LiveRide, type LocationPoint, type OrgRoleName, type RatingInput } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -14,7 +14,6 @@ type Org = { organizationId: string; membershipId: string; roles: OrgRoleName[] 
 const OFF_ROUTE_M = 500;
 const STOPPED_M = 60;
 const NEAR_STOP_M = 150;
-const START_EARLY_MIN = 30;
 const ADMIN_ROLES = ['ORG_ADMIN', 'OPS_ADMIN', 'HR_ADMIN'] as const;
 
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
@@ -78,8 +77,9 @@ export class TripService {
     const ride = await this.prisma.ride.findUniqueOrThrow({ where: { id: rideId } });
     if (!['SCHEDULED', 'FULL'].includes(ride.status)) throw new AppError('CONFLICT', `This ride is ${ride.status.toLowerCase().replace('_', ' ')}.`, 409);
     const minutesToGo = (ride.departAt.getTime() - Date.now()) / 60_000;
-    if (minutesToGo > START_EARLY_MIN) throw new AppError('TOO_EARLY', `You can start up to ${START_EARLY_MIN} minutes before departure.`, 409);
-    if (minutesToGo < -180) throw new AppError('CONFLICT', 'This ride is too old to start.', 409);
+    // From 1 hour before the departure time to 2 hours after it (a ride not started by then is cancelled automatically).
+    if (minutesToGo > RIDE_START_EARLY_MIN) throw new AppError('TOO_EARLY', `You can start up to ${RIDE_START_EARLY_MIN / 60} hour before departure.`, 409);
+    if (minutesToGo < -RIDE_START_LATE_MIN) throw new AppError('CONFLICT', `This ride can no longer be started: it was due to leave more than ${RIDE_START_LATE_MIN / 60} hours ago.`, 409);
     await this.prisma.ride.update({ where: { id: rideId }, data: { status: 'IN_PROGRESS', startedAt: new Date() } });
     await this.event(rideId, 'STARTED');
     await this.audit.log({ organizationId: org.organizationId, actorUserId, action: 'RIDE_STARTED', entityType: 'ride', entityId: rideId });

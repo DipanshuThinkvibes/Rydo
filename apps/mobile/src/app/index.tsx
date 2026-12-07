@@ -19,6 +19,7 @@ import { Avatar, Badge, Button, Card, Label, Logo, RoundButton, s } from '@/comp
 import { AccountButton } from '@/components/account-button';
 import { DragSheet } from '@/components/drag-sheet';
 import { LocateButton } from '@/components/locate-button';
+import { ModeSwitch } from '@/components/mode-switch';
 import { LicenceBanner } from '@/components/licence-banner';
 
 interface HomeData {
@@ -33,7 +34,7 @@ interface HomeData {
 
 /** Prototype screen 2: map with the "Where to?" sheet, shortcuts and the next ride. */
 export default function Home() {
-  const { me, membership, active, orgs, isAdmin, isPlatformAdmin, reload: reloadSession, signOut } = useSession();
+  const { me, membership, active, orgs, isAdmin, isPlatformAdmin, roles, reload: reloadSession, signOut } = useSession();
   const [refreshing, setRefreshing] = useState(false);
   /** "My location" taps: the map zooms in on where you are. */
   const [focus, setFocus] = useState<{ at: { lat: number; lng: number }; key: number } | null>(null);
@@ -96,6 +97,8 @@ export default function Home() {
       <SafeAreaView edges={['top']} style={{ paddingHorizontal: 16, gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <AccountButton size={48} />
+          {/* Only people who also drive (approved driver role) get the Ride / Drive switch; Drive opens the Drive page. */}
+          {roles.includes('DRIVER') ? <ModeSwitch mode="ride" /> : null}
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <RoundButton icon="chat" label={data?.chatUnread.total ? `${data.chatUnread.total} unread messages` : 'Messages'} dot={!!data?.chatUnread.total} onPress={() => router.push('/messages')} />
             <RoundButton icon="bell" label={data?.unread ? `${data.unread} unread notifications` : 'Notifications'} dot={!!data?.unread} onPress={() => router.push('/notifications')} />

@@ -18,13 +18,15 @@ import { Avatar, BackButton, Badge, Button, Card, Chip, Field, Label, Loading, N
 
 /** One step of becoming a driver (opened from the checklist). Each step saves on its own and goes back. */
 export default function DriverStepScreen() {
-  const { step } = useLocalSearchParams<{ step: string }>();
+  // `vehicleId`: which vehicle (Driver information), or "new" to add another one. Left out: the main vehicle.
+  const { step, vehicleId } = useLocalSearchParams<{ step: string; vehicleId?: string }>();
   const { data: profile, reload, error } = useData(() => api<DriverSignup | null>('GET', '/driver/profile'), []);
   if (!step || !(DRIVER_STEPS as readonly string[]).includes(step)) return <Redirect href="/driver-setup" />;
   const key = step as DriverStepName;
   const info = STEP_INFO[key];
   const current = profile?.checklist.find((x) => x.key === key);
-  const vehicle = profile ? mainVehicle(profile.vehicles) : undefined;
+  const adding = vehicleId === 'new';
+  const vehicle = !profile || adding ? undefined : ((vehicleId ? profile.vehicles.find((x) => x.id === vehicleId) : undefined) ?? mainVehicle(profile.vehicles));
   const needsVehicle = ['RC', 'INSURANCE', 'VEHICLE_PHOTOS'].includes(key) && !vehicle;
   const done = () => (router.canGoBack() ? router.back() : router.replace('/driver-setup'));
 
@@ -50,7 +52,7 @@ export default function DriverStepScreen() {
             <>
               {key === 'PHOTO' ? <PhotoStep onDone={done} /> : null}
               {key === 'LICENCE' ? <LicenceStep profile={profile} onDone={done} /> : null}
-              {key === 'VEHICLE' ? <VehicleStep vehicle={vehicle} onDone={done} /> : null}
+              {key === 'VEHICLE' ? <VehicleStep vehicle={vehicle} makeDefault={!profile?.vehicles.length} onDone={done} /> : null}
               {key === 'RC' && vehicle ? <PaperStep kind="VEHICLE_RC" profile={profile} vehicle={vehicle} onDone={done} /> : null}
               {key === 'INSURANCE' && vehicle ? <PaperStep kind="INSURANCE" profile={profile} vehicle={vehicle} onDone={done} /> : null}
               {key === 'VEHICLE_PHOTOS' && vehicle ? <VehiclePhotosStep profile={profile} vehicle={vehicle} onChanged={reload} onDone={done} /> : null}
@@ -204,7 +206,7 @@ function LicenceStep({ profile, onDone }: { profile: DriverSignup; onDone: () =>
 
 // ── Vehicle details ──
 
-function VehicleStep({ vehicle, onDone }: { vehicle?: DriverVehicle; onDone: () => void }) {
+function VehicleStep({ vehicle, makeDefault, onDone }: { vehicle?: DriverVehicle; /** A new vehicle becomes the default only if it is the first one. */ makeDefault: boolean; onDone: () => void }) {
   const [v, setV] = useState({
     type: vehicle?.type ?? ('CAR' as DriverVehicle['type']),
     carType: (vehicle?.carType ?? 'SEDAN') as CarType,
@@ -235,7 +237,7 @@ function VehicleStep({ vehicle, onDone }: { vehicle?: DriverVehicle; onDone: () 
       plateNumber: v.plateNumber.trim(),
       seatCapacity: car ? v.seatCapacity : 1,
       hasAc: car ? v.hasAc : false,
-      isDefault: true,
+      isDefault: vehicle ? vehicle.isDefault : makeDefault,
     };
     try {
       if (vehicle) await api('PATCH', `/driver/vehicles/${vehicle.id}`, body);

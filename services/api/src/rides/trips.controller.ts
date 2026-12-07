@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { cancelSchema, HISTORY_PAGE, type RideAlternatives, historyQuerySchema, mismatchSchema, rideRequestSchema, rideSearchSchema, type HistoryQuery, type MismatchInput, type RideRequestInput, type RideSearch } from '@rydo/shared';
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { cancelReasonText, cancelSchema, nearbyVehiclesQuerySchema, DRIVER_CANCEL_REASONS, RIDER_CANCEL_REASONS, rideEditSchema, type CancelInput, type RideEdit, HISTORY_PAGE, type RideAlternatives, historyQuerySchema, mismatchSchema, rideRequestSchema, rideSearchSchema, type HistoryQuery, type MismatchInput, type RideRequestInput, type RideSearch } from '@rydo/shared';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppError } from '../common/app-error';
@@ -38,6 +38,12 @@ export class TripsController {
    * More ideas when a search finds little: rides the same day at any time (not already in the results), and rides on
    * the next two days around the same time. Same pickup, drop, seats and filters; nearby suggestions included.
    */
+  /** Colleagues' vehicles within 5 km of a pickup point (cars under way or leaving soon, with a free seat). */
+  @Get('rides/nearby')
+  async nearby(@Org() org: OrgContext, @Query(new ZodPipe(nearbyVehiclesQuerySchema)) q: z.infer<typeof nearbyVehiclesQuerySchema>) {
+    return { data: await this.matching.nearbyVehicles(org, q) };
+  }
+
   @Post('rides/search/alternatives')
   @HttpCode(200)
   async alternatives(@Org() org: OrgContext, @Body(new ZodPipe(rideSearchSchema)) body: RideSearch): Promise<{ data: RideAlternatives }> {
@@ -143,8 +149,8 @@ export class TripsController {
 
   @Post('bookings/:id/cancel')
   @HttpCode(200)
-  async cancelBooking(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(cancelSchema)) body: z.infer<typeof cancelSchema>) {
-    return { data: await this.booking.cancelBooking(org, id, auth.userId, body.reason) };
+  async cancelBooking(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(cancelSchema)) body: CancelInput) {
+    return { data: await this.booking.cancelBooking(org, id, auth.userId, cancelReasonText(body, RIDER_CANCEL_REASONS)) };
   }
 
   /**
@@ -228,10 +234,16 @@ export class TripsController {
     return { data: { id, status: 'DECLINED' } };
   }
 
+  /** The driver changes one upcoming ride (time on the same day, seats), and may tell its riders. */
+  @Patch('rides/:id')
+  async editRide(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(rideEditSchema)) body: RideEdit) {
+    return { data: await this.booking.editRide(org, id, body, auth.userId) };
+  }
+
   @Post('rides/:id/cancel')
   @HttpCode(200)
-  async cancelRide(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(cancelSchema)) body: z.infer<typeof cancelSchema>) {
-    return { data: await this.booking.cancelRide(org, id, auth.userId, body.reason) };
+  async cancelRide(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(cancelSchema)) body: CancelInput) {
+    return { data: await this.booking.cancelRide(org, id, auth.userId, cancelReasonText(body, DRIVER_CANCEL_REASONS)) };
   }
 
   // ── helpers ──

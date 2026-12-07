@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DEFAULT_ORG_SETTINGS, orgFeatures, type CarType, type OrgFeatures, type OrgSettings, type RideMatch, type RideSearch } from '@rydo/shared';
+import { DEFAULT_ORG_SETTINGS, NEARBY_VEHICLE_HOURS, NEARBY_VEHICLE_RADIUS_M, orgFeatures, type NearbyVehicle, type CarType, type OrgFeatures, type OrgSettings, type RideMatch, type RideSearch } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { STORAGE_ADAPTER, StorageAdapter } from '../adapters/storage.adapter';
 import { profilePhotoUrls, vehicleFrontPhotoUrls } from '../common/photos';
@@ -73,6 +73,39 @@ export class MatchingService {
     if (!features.womenOnly) s.womenOnlyEnabled = false;
     if (!features.costShare) s.costPerKmEstimate = null;
     return { ...s, features };
+  }
+
+  /**
+   * Colleagues' vehicles around a pickup point (Find a ride map): rides under way, or leaving within NEARBY_VEHICLE_HOURS,
+   * with a free seat, whose car is now (or whose ride starts) within NEARBY_VEHICLE_RADIUS_M. Same company only, not my own
+   * rides, women-only rides only for women, nobody either side blocked. Positions are rounded to about 300 m for privacy.
+   */
+  async nearbyVehicles(org: { organizationId: string; membershipId: string }, at: { lat: number; lng: number }): Promise<NearbyVehicle[]> {
+    const me = await this.prisma.membership.findUniqueOrThrow({ where: { id: org.membershipId }, include: { user: { select: { gender: true } } } });
+    const female = me.user.gender === 'FEMALE';
+    const rows = await this.prisma.$queryRaw<{ rideId: string; vehicleType: 'CAR' | 'BIKE'; lat: number; lng: number; live: boolean; departAt: Date; seatsFree: number; distanceMeters: number }[]>`
+      WITH here AS (SELECT ST_SetSRID(ST_MakePoint(${at.lng}, ${at.lat}), 4326)::geography AS pt)
+      SELECT r.id AS "rideId", v.type::text AS "vehicleType",
+        ROUND((ST_Y(p.pt::geometry) / 0.003)::numeric) * 0.003 AS lat,
+        ROUND((ST_X(p.pt::geometry) / 0.003)::numeric) * 0.003 AS lng,
+        (l.location IS NOT NULL) AS live, r.depart_at AS "departAt",
+        (r.seats_total - r.seats_booked)::int AS "seatsFree",
+        ST_Distance(p.pt, here.pt)::int AS "distanceMeters"
+      FROM rides r
+      JOIN vehicles v ON v.id = r.vehicle_id
+      CROSS JOIN here
+      LEFT JOIN LATERAL (SELECT location FROM vehicle_locations WHERE ride_id = r.id AND r.status = 'IN_PROGRESS' ORDER BY recorded_at DESC LIMIT 1) l ON true
+      CROSS JOIN LATERAL (SELECT COALESCE(l.location, r.origin) AS pt) p
+      WHERE r.organization_id = ${org.organizationId}::uuid
+        AND r.driver_membership_id <> ${org.membershipId}::uuid
+        AND r.seats_total > r.seats_booked
+        AND (r.status = 'IN_PROGRESS' OR (r.status = 'SCHEDULED' AND r.depart_at BETWEEN now() - interval '30 minutes' AND now() + ${NEARBY_VEHICLE_HOURS}::int * interval '1 hour'))
+        AND (NOT r.women_only OR ${female})
+        AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id = r.driver_membership_id AND b.blocked_id = ${org.membershipId}::uuid) OR (b.blocked_id = r.driver_membership_id AND b.blocker_id = ${org.membershipId}::uuid))
+        AND ST_DWithin(p.pt, here.pt, ${NEARBY_VEHICLE_RADIUS_M})
+      ORDER BY "distanceMeters"
+      LIMIT 30`;
+    return rows.map((r) => ({ rideId: r.rideId, vehicleType: r.vehicleType, at: { lat: Number(r.lat), lng: Number(r.lng) }, live: r.live, departAt: r.departAt.toISOString(), seatsFree: r.seatsFree, distanceMeters: r.distanceMeters }));
   }
 
   async search(org: { organizationId: string; membershipId: string }, s: RideSearch, opts: { onlyRideIds?: string[]; excludeRideIds?: string[]; nearby?: boolean } = {}): Promise<RideMatch[]> {

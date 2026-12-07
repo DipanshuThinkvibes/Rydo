@@ -17,4 +17,5 @@ export function notificationPrefs(raw: unknown): NotificationPrefs {
 }
 
 /** Messages people must not miss are never switched off: SOS and safety, and account actions like a block. */
-export const isCriticalNotice = (type: string) => /^SOS/.test(type) || /^ACCOUNT_/.test(type) || /^SAFETY_/.test(type);
+/** Always pushed, whatever the person's settings: safety, account, and the driver's "start your drive" reminders. */
+export const isCriticalNotice = (type: string) => /^SOS/.test(type) || /^ACCOUNT_/.test(type) || /^SAFETY_/.test(type) || type === 'START_RIDE_REMINDER';

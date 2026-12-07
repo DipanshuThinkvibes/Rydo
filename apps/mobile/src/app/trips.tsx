@@ -1,3 +1,4 @@
+import { RIDER_CANCEL_REASONS } from '@rydo/shared';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -14,6 +15,7 @@ import { TabBar } from '@/components/tab-bar';
 import History from './history';
 import Waitlist from './waitlist';
 import { Avatar, Badge, Button, Card, Empty, Loading, Notice, PinRow, Plate, s } from '@/components/ui';
+import { CancelSheet } from '@/components/cancel-sheet';
 
 const REQ_LABEL = { PENDING: 'waiting for driver', ACCEPTED: 'accepted', DECLINED: 'declined', EXPIRED: 'no answer', CANCELLED: 'cancelled' } as const;
 
@@ -41,6 +43,8 @@ export default function Trips() {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string }>();
   const [rating, setRating] = useState<string | null>(null);
+  /** The booking whose "why are you cancelling?" sheet is open. */
+  const [cancelling, setCancelling] = useState<string | null>(null);
   const { data, reload, error } = useData(async () => {
     const [bookings, requests] = await Promise.all([api<Booking[]>('GET', '/me/bookings'), api<RideReq[]>('GET', '/me/requests')]);
     return { bookings, requests };
@@ -224,12 +228,7 @@ export default function Trips() {
                         style={{ flex: 1 }}
                         loading={busy === b.id}
                         disabled={!!busy}
-                        onPress={() =>
-                          Alert.alert('Cancel this ride?', 'Cancelling close to departure lowers your reliability score.', [
-                            { text: 'Keep it', style: 'cancel' },
-                            { text: 'Cancel ride', style: 'destructive', onPress: () => act(b.id, () => api('POST', `/bookings/${b.id}/cancel`, {}), 'Cancelled.') },
-                          ])
-                        }
+                        onPress={() => setCancelling(b.id)}
                       />
                     ) : null}
                   </View>
@@ -242,6 +241,19 @@ export default function Trips() {
       </ScrollView>
       )}
     </SafeAreaView>
+    <CancelSheet
+      visible={!!cancelling}
+      title="Why are you cancelling?"
+      reasons={RIDER_CANCEL_REASONS}
+      note="Cancelling close to departure lowers your reliability score."
+      confirmLabel="Cancel my seat"
+      onClose={() => setCancelling(null)}
+      onConfirm={async (body) => {
+        const id = cancelling!;
+        setCancelling(null);
+        await act(id, () => api('POST', `/bookings/${id}/cancel`, body), 'Cancelled. The driver has been told.');
+      }}
+    />
     <TabBar active="trips" />
     </View>
   );

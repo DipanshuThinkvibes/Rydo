@@ -142,7 +142,7 @@ function StepRow({ step, first, withHr }: { step: DriverStep; first: boolean; wi
 }
 
 /** Ride rules riders see before they request (PATCH /driver/profile). */
-function Preferences({ profile, onChanged }: { profile: DriverSignup; onChanged: () => Promise<unknown> }) {
+export function Preferences({ profile, onChanged }: { profile: DriverSignup; onChanged: () => Promise<unknown> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const toggle = async (k: keyof Prefs) => {
     setBusy(k);

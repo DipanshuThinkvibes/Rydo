@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { router } from 'expo-router';
 import { Text, TextInput, View } from 'react-native';
 import { ID_PROOF_LABEL, ORG_ROLES, type OrgRoleName } from '@rydo/shared';
 import { colors } from '@/lib/theme';
@@ -55,6 +56,8 @@ export default function Employees() {
 
   return (
     <ManageScreen title="Employees" sub="New sign-ups wait here until HR approves them. Approved people can book and offer rides." roles={['ORG_ADMIN', 'HR_ADMIN']} onRefresh={reload}>
+      {/* Many people at once: a CSV or Excel file */}
+      <Button small variant="soft" label="+ Add employees from a CSV / Excel file" onPress={() => router.push('/manage/import')} />
       <ChipRow>
         {FILTERS.map((f) => (
           <Chip key={f.key} label={f.label} selected={filter === f.key} onPress={() => (setFilter(f.key), setOpen(null))} />
@@ -110,7 +113,11 @@ export default function Employees() {
                 <Button small label="Approve" style={{ flex: 1 }} disabled={isBusy} onPress={() => act(m.id, () => api('POST', `/admin/members/${m.id}/approve`))} />
               </View>
             ) : (
-              <Button small variant="ghost" label={isOpen ? 'Close' : 'Manage'} onPress={() => setOpen(isOpen ? null : m.id)} />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Button small variant="ghost" label={isOpen ? 'Close' : 'Manage'} style={{ flex: 1 }} onPress={() => setOpen(isOpen ? null : m.id)} />
+                {/* Everything this employee changed, and what HR or admins changed for them */}
+                <Button small variant="soft" label="History" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/manage/activity', params: { member: m.id, name: m.name } })} />
+              </View>
             )}
             {isOpen ? (
               <MemberPanel

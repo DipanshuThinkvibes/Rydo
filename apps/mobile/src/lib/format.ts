@@ -1,3 +1,4 @@
+import { RIDE_START_EARLY_MIN, RIDE_START_LATE_MIN } from '@rydo/shared';
 import { decodePolyline, type LatLng } from '@rydo/shared';
 
 /**
@@ -156,3 +157,17 @@ export function fmtWhenFriendly(iso: string | Date, now: Date = new Date()): str
 
 /** "Mon, 24 Nov · 8:30 AM": a date in history lists (any day, past or future). */
 export const fmtDay = (iso: string | Date) => `${new Date(iso).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} · ${fmtTime(iso)}`;
+
+/**
+ * When a driver can start a ride (same rule as the API): from 1 hour before the departure time to 2 hours after it.
+ * `label` is the Start button's text: "You can start from 8:30 AM", "Start trip", "Start trip · by 11:30 AM" (late),
+ * or "Too late to start" (the ride gets cancelled automatically).
+ */
+export function startWindow(departAt: string, now = Date.now()) {
+  const dep = new Date(departAt).getTime();
+  const from = dep - RIDE_START_EARLY_MIN * 60_000;
+  const until = dep + RIDE_START_LATE_MIN * 60_000;
+  const open = now >= from && now <= until;
+  const label = now < from ? `You can start from ${fmtTime(new Date(from))}` : now > until ? 'Too late to start' : now > dep ? `Start trip · by ${fmtTime(new Date(until))}` : 'Start trip';
+  return { open, label, from, until };
+}

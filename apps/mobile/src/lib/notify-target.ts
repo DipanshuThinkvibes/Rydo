@@ -29,6 +29,8 @@ export async function noticeTarget(n: NoticeItem, me: { membershipId: string | n
   switch (n.type) {
     case 'REQUEST_RECEIVED':
       return str(d.requestId) ? { pathname: '/request/[requestId]', params: { requestId: str(d.requestId)! } } : rideId ? { pathname: '/ride/[rideId]', params: { rideId } } : '/drive';
+    case 'START_RIDE_REMINDER': // "Time to start your drive": the ride page with the Start trip button
+      return rideId ? { pathname: '/ride/[rideId]', params: { rideId } } : '/drive';
     case 'BOOKING_CANCELLED':
       return rideId ? { pathname: '/ride/[rideId]', params: { rideId } } : '/drive';
     case 'REQUEST_ACCEPTED':

@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Alert } from '@/lib/dialog';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { LiveLocation, LiveRide } from '@rydo/shared';
+import { RIDER_CANCEL_REASONS, type LiveLocation, type LiveRide } from '@rydo/shared';
 import { colors } from '@/lib/theme';
 import { api, errText } from '@/lib/api';
 import { co2Kg, etaSeconds, firstName, fmtKm, fmtTime, fmtWhen, metersBetween, pathLength, progressAlong, shortName, toPath } from '@/lib/format';
@@ -18,6 +18,7 @@ import { MemberCard } from '@/components/member-card';
 import { RouteMap, type MapMarker } from '@/components/route-map';
 import { Stars } from '@/components/stars';
 import { ActionTile, Avatar, BackButton, Badge, Button, Card, Empty, Label, Loading, Notice, PinRow, Plate, s, Sheet, Stat } from '@/components/ui';
+import { CancelSheet } from '@/components/cancel-sheet';
 
 /**
  * One booked ride from the rider's side. The screen follows the ride:
@@ -77,26 +78,18 @@ function Pickup({ b, live, location, onChange }: { b: Booking; live: LiveRide | 
   if (location) markers.push({ id: 'car', at: location, kind: 'car', headingDeg: location.headingDeg, inkCar: true });
   if (here.coords) markers.push({ id: 'me', at: here.coords, kind: 'me' });
 
-  const cancel = () =>
-    Alert.alert('Cancel this ride?', 'Cancelling close to departure lowers your reliability score.', [
-      { text: 'Keep my seat', style: 'cancel' },
-      {
-        text: 'Cancel ride',
-        style: 'destructive',
-        onPress: async () => {
-          setBusy(true);
-          try {
-            const r = await api<{ late?: boolean }>('POST', `/bookings/${b.id}/cancel`, {});
-            Alert.alert('Ride cancelled', r.late ? 'It was inside the free-cancel window, so your reliability score went down.' : `${first} has been told.`);
-            router.replace('/');
-          } catch (e) {
-            Alert.alert('Could not cancel', errText(e));
-          } finally {
-            setBusy(false);
-          }
-        },
-      },
-    ]);
+  const [cancelling, setCancelling] = useState(false);
+  const cancel = () => setCancelling(true);
+  const doCancel = async (body: { reasonCode: string; reason?: string }) => {
+    try {
+      const r = await api<{ late?: boolean }>('POST', `/bookings/${b.id}/cancel`, body);
+      setCancelling(false);
+      Alert.alert('Ride cancelled', r.late ? 'It was inside the free-cancel window, so your reliability score went down.' : `${first} has been told.`);
+      router.replace('/');
+    } catch (e) {
+      throw new Error(errText(e));
+    }
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.white }}>
@@ -151,6 +144,7 @@ function Pickup({ b, live, location, onChange }: { b: Booking; live: LiveRide | 
           {!started && <Text style={[s.small, { textAlign: 'center' }]}>Updated {fmtTime(new Date(now))}. You&apos;ll see the car here once {first} starts the ride.</Text>}
         </ScrollView>
       </Sheet>
+      <CancelSheet visible={cancelling} title="Why are you cancelling?" reasons={RIDER_CANCEL_REASONS} note="Cancelling close to departure lowers your reliability score." confirmLabel="Cancel my seat" onClose={() => setCancelling(false)} onConfirm={doCancel} />
       <MemberCard membershipId={card} onClose={() => setCard(null)} onBlocked={() => router.replace('/')} />
     </View>
   );

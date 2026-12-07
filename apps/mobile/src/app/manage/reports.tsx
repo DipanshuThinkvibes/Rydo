@@ -58,9 +58,6 @@ export default function Reports() {
             <StatTile label="Rides offered" value={t.ridesOffered ?? 0} sub={`${t.ridesCompleted ?? 0} completed`} />
             <StatTile label="Seats booked" value={t.seatsBooked ?? 0} sub={`${fill}% of ${t.seatsOffered ?? 0} offered`} />
             <StatTile label="Trips taken" value={t.tripsCompleted ?? 0} sub={`${t.activeRiders ?? 0} riders · ${t.activeDrivers ?? 0} drivers`} />
-            <StatTile label="Km shared" value={(t.sharedKm ?? 0).toLocaleString('en-IN')} sub="seat-km not driven alone" />
-            <StatTile label="CO₂ saved (est.)" value={`${(t.co2SavedKg ?? 0).toLocaleString('en-IN')} kg`} sub="at 120 g per car-km" />
-            <StatTile label="No-shows · late cancels" value={`${t.noShows ?? 0} · ${t.lateCancels ?? 0}`} sub={t.sosRaised ? `${t.sosRaised} SOS raised` : 'no SOS'} />
           </View>
           <Card style={{ gap: 10 }}>
             <Label>Busiest days (bookings)</Label>

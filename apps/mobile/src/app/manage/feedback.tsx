@@ -70,7 +70,6 @@ function InsightsView() {
             <StatTile label="Average ride rating" value={data.rides.averageRating ? `${data.rides.averageRating} ★` : '–'} sub={`${data.rides.ratings} ratings`} />
             <StatTile label="Feedback received" value={data.feedback.total} sub={`${data.feedback.byStatus.NEW ?? 0} new`} />
             <StatTile label="Issue resolution" value={data.issues.avgHours != null ? `${data.issues.avgHours} h` : '–'} sub={`${data.issues.open} open · ${data.issues.inProgress} in progress · ${data.issues.resolved} resolved`} />
-            <StatTile label="Survey response rate" value={data.surveys.avgResponseRate != null ? `${Math.round(data.surveys.avgResponseRate * 100)}%` : '–'} sub={`${data.surveys.published} surveys`} />
           </View>
           <Card style={{ gap: 10 }}>
             <Label>Ride rating by week</Label>
