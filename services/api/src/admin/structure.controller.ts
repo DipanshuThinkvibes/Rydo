@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
-import { departmentSchema, officeSchema, type OfficeInput } from '@rydo/shared';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { departmentSchema, officeSchema, teamListQuerySchema, type OfficeInput } from '@rydo/shared';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -17,9 +17,9 @@ interface OfficeRow {
   isDefault: boolean;
 }
 
-const RYDO_ONLY = 'Offices and teams are set up by RYDO. Contact the RYDO team to add or change them.';
+const RYDO_ONLY = 'Offices are set up by RYDO. Contact the RYDO team to add or change them.';
 
-/** Offices and departments of one company. Only the RYDO Super Admin changes them; everyone in the company can read them. */
+/** Offices and departments of one company. Offices are changed only by the RYDO Super Admin; teams also by the company's HR and Org admin. */
 class Structure {
   constructor(
     private readonly prisma: PrismaService,
@@ -32,9 +32,24 @@ class Structure {
       FROM offices WHERE organization_id = ${organizationId}::uuid ORDER BY is_default DESC, name`;
   }
 
-  async departments(organizationId: string) {
-    const rows = await this.prisma.department.findMany({ where: { organizationId }, include: { _count: { select: { memberships: true } } }, orderBy: { name: 'asc' } });
-    return rows.map((d) => ({ id: d.id, name: d.name, members: d._count.memberships }));
+  /** Teams with their people (active and suspended), in every office or only in one (by the office people gave). */
+  departments(organizationId: string, office?: string) {
+    return this.prisma.$queryRaw<{ id: string; name: string; members: number }[]>`
+      SELECT d.id, d.name, count(m.id)::int AS members
+      FROM departments d
+      LEFT JOIN memberships m ON m.department_id = d.id AND m.status IN ('ACTIVE', 'SUSPENDED')
+        AND (${office ?? null}::text IS NULL OR EXISTS (SELECT 1 FROM employee_registrations r WHERE r.membership_id = m.id AND lower(r.office) = lower(${office ?? null}::text)))
+      WHERE d.organization_id = ${organizationId}::uuid
+      GROUP BY d.id, d.name ORDER BY d.name`;
+  }
+
+  /** People in the company with no team, for the same office filter. */
+  async noTeam(organizationId: string, office?: string) {
+    const [row] = await this.prisma.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM memberships m
+      WHERE m.organization_id = ${organizationId}::uuid AND m.department_id IS NULL AND m.status IN ('ACTIVE', 'SUSPENDED')
+        AND (${office ?? null}::text IS NULL OR EXISTS (SELECT 1 FROM employee_registrations r WHERE r.membership_id = m.id AND lower(r.office) = lower(${office ?? null}::text)))`;
+    return row.n;
   }
 
   createOffice(organizationId: string, actorUserId: string, b: OfficeInput) {
@@ -93,7 +108,7 @@ class Structure {
   }
 }
 
-/** A company reads its offices (everyone, for pickup and drop) and teams (admins). Changing them is RYDO's job. */
+/** A company reads its offices (everyone, for pickup and drop) and teams (admins). HR and the Org admin manage teams; offices are RYDO's job. */
 @Controller('admin')
 export class StructureController {
   private readonly s: Structure;
@@ -109,8 +124,9 @@ export class StructureController {
 
   @Get('departments')
   @OrgScoped('ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN')
-  async departments(@Org() org: OrgContext) {
-    return { data: await this.s.departments(org.organizationId) };
+  async departments(@Org() org: OrgContext, @Query(new ZodPipe(teamListQuerySchema)) q: z.infer<typeof teamListQuerySchema>) {
+    const [teams, noTeam] = await Promise.all([this.s.departments(org.organizationId, q.office), this.s.noTeam(org.organizationId, q.office)]);
+    return { data: teams, meta: { noTeam } };
   }
 
   @Post('offices')
@@ -132,21 +148,23 @@ export class StructureController {
   }
 
   @Post('departments')
-  @OrgScoped()
-  createDepartment() {
-    throw new AppError('FORBIDDEN', RYDO_ONLY, 403);
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
+  async createDepartment(@Auth() auth: AuthContext, @Org() org: OrgContext, @Body(new ZodPipe(departmentSchema)) b: z.infer<typeof departmentSchema>) {
+    return { data: await this.s.createDepartment(org.organizationId, auth.userId, b.name) };
   }
 
   @Patch('departments/:id')
-  @OrgScoped()
-  renameDepartment() {
-    throw new AppError('FORBIDDEN', RYDO_ONLY, 403);
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
+  async renameDepartment(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(departmentSchema)) b: z.infer<typeof departmentSchema>) {
+    return { data: await this.s.renameDepartment(org.organizationId, auth.userId, id, b.name) };
   }
 
   @Delete('departments/:id')
-  @OrgScoped()
-  deleteDepartment() {
-    throw new AppError('FORBIDDEN', RYDO_ONLY, 403);
+  @HttpCode(200)
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
+  async deleteDepartment(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string) {
+    await this.s.deleteDepartment(org.organizationId, auth.userId, id);
+    return { data: { id } };
   }
 }
 

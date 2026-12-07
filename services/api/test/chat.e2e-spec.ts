@@ -5,9 +5,10 @@ import { api, createApp, FakeMessages, resetDb } from './helpers';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { PUSH_ADAPTER } from '../src/adapters/push.adapter';
 import type { LogPushAdapter } from '../src/adapters/log-push.adapter';
+import { ChatService } from '../src/engagement/chat.service';
 import { buildWorld, World } from './world';
 
-/** Ride chat: one driver, one confirmed rider, one ride. Private, live, and closed when the ride is over. */
+/** Ride chat: one driver, one confirmed rider, one ride. Private and live; open after the ride, closed after a cancel. */
 describe('Ride chat', () => {
   let app: INestApplication;
   let messages: FakeMessages;
@@ -132,17 +133,41 @@ describe('Ride chat', () => {
     await api(app).post(chat('me')).set(w.as('arjun')).send({ body: 'hello again' }).expect(200);
   });
 
-  it('closes when the seat is cancelled or the ride is over: history stays, nothing new can be sent', async () => {
+  it('closes when the seat is cancelled; stays open after the ride is completed; closes when the ride is cancelled', async () => {
     await prisma.booking.update({ where: { id: w.bookings.arjun }, data: { status: 'CANCELLED_BY_RIDER' } });
-    await api(app).post(chat('me')).set(w.as('arjun')).send({ body: 'still there?' }).expect(404); // no live booking: no thread at all
+    // The rider cancelled: that ride's chat is closed for the rider and the driver, and both are told why.
+    const gone = await api(app).post(chat('me')).set(w.as('arjun')).send({ body: 'still there?' }).expect(409);
+    expect(gone.body.error.message).toMatch(/seat was cancelled/);
+    await api(app).get(chat('me')).set(w.as('arjun')).expect(409);
+    await api(app).post(chat(w.ms.arjun)).set(w.as('driver')).send({ body: 'are you coming?' }).expect(409);
+    await api(app).get(chat(w.ms.arjun)).set(w.as('priya')).expect(404); // someone else learns nothing
 
+    // Ride completed: the driver and the rider can still write to each other (and unread counts still show).
     await prisma.ride.update({ where: { id: w.rideId }, data: { status: 'COMPLETED' } });
-    const closed = await api(app).post(chat('me')).set(w.as('priya')).send({ body: 'thanks for the ride' }).expect(409);
-    expect(closed.body.error.code).toBe('CONFLICT');
+    await prisma.booking.update({ where: { id: w.bookings.priya }, data: { status: 'COMPLETED' } });
+    await api(app).post(chat('me')).set(w.as('priya')).send({ body: 'thanks for the ride' }).expect(200);
+    const after = (await api(app).get(chat(w.ms.priya)).set(w.as('driver')).expect(200)).body;
+    expect(after.meta).toMatchObject({ canSend: true, archived: false, closedReason: null });
+    await api(app).post(chat(w.ms.priya)).set(w.as('driver')).send({ body: 'you left your umbrella' }).expect(200);
+    expect((await api(app).get('/api/v1/me/chat/unread').set(w.as('priya')).expect(200)).body.data.total).toBeGreaterThan(0);
+    const listed = (await api(app).get(`/api/v1/rides/${w.rideId}/chat`).set(w.as('driver')).expect(200)).body.data;
+    expect(listed.find((t: { riderMembershipId: string }) => t.riderMembershipId === w.ms.priya)).toMatchObject({ canSend: true });
+
+    // More than 3 months after the ride: closed, with the reason.
+    const departAt = (await prisma.ride.findUniqueOrThrow({ where: { id: w.rideId } })).departAt;
+    await prisma.ride.update({ where: { id: w.rideId }, data: { departAt: new Date(Date.now() - 100 * 86_400_000) } });
+    const old = await api(app).post(chat('me')).set(w.as('priya')).send({ body: 'hello again' }).expect(409);
+    expect(old.body.error.message).toMatch(/more than 3 months/);
+    await prisma.ride.update({ where: { id: w.rideId }, data: { departAt } });
+
+    // The ride is cancelled: closed for both, history stays readable, not counted as unread.
+    await prisma.ride.update({ where: { id: w.rideId }, data: { status: 'CANCELLED' } });
+    const closed = await api(app).post(chat('me')).set(w.as('priya')).send({ body: 'are we still going?' }).expect(409);
+    expect(closed.body.error.message).toMatch(/ride was cancelled/);
     const hist = (await api(app).get(chat('me')).set(w.as('priya')).expect(200)).body;
-    expect(hist.meta).toMatchObject({ canSend: false, archived: true });
+    expect(hist.meta).toMatchObject({ canSend: false, archived: true, closedReason: 'RIDE_CANCELLED' });
     expect(hist.data.length).toBeGreaterThan(3);
-    expect((await api(app).get('/api/v1/me/chat/unread').set(w.as('driver')).expect(200)).body.data.total).toBe(0); // archived chats are not counted
+    expect((await api(app).get('/api/v1/me/chat/unread').set(w.as('priya')).expect(200)).body.data.total).toBe(0);
   });
 
   it('is part of RYDO Share: off when the company switches Share off', async () => {
@@ -150,5 +175,14 @@ describe('Ride chat', () => {
     const res = await api(app).get(`/api/v1/rides/${w.rideId}/chat`).set(w.as('priya')).expect(403);
     expect(res.body.error.code).toBe('FEATURE_OFF');
     await prisma.organization.update({ where: { id: w.org }, data: { features: { share: true } } });
+  });
+
+  it('keeps messages for 3 months: the nightly clean-up deletes older ones only', async () => {
+    const base = { organizationId: w.org, rideId: w.rideId, senderMembershipId: w.ms.priya, riderMembershipId: w.ms.priya };
+    const old = await prisma.message.create({ data: { ...base, body: 'from long ago', createdAt: new Date(Date.now() - 91 * 86_400_000) } });
+    const recent = await prisma.message.create({ data: { ...base, body: 'from last month', createdAt: new Date(Date.now() - 80 * 86_400_000) } });
+    expect(await app.get(ChatService).retention()).toBeGreaterThanOrEqual(1);
+    expect(await prisma.message.findUnique({ where: { id: old.id } })).toBeNull();
+    expect(await prisma.message.findUnique({ where: { id: recent.id } })).not.toBeNull();
   });
 });

@@ -2,8 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PlatformAdmin } from '../tenancy/decorators';
 
-/** Average car: about 120 g CO2 and 8 litres of fuel per 100 km. Every shared seat is one car trip not made. */
-const CO2_KG_PER_KM = 0.12;
+/** Average car: about 8 litres of fuel per 100 km. Every shared seat is one car trip not made. */
 const FUEL_L_PER_KM = 0.08;
 const DAYS = 30;
 
@@ -46,14 +45,13 @@ export class PlatformImpactController {
     ]);
 
     const adoption = (active: number, members: number) => (members ? Math.round((active / members) * 100) : 0);
-    const rows = clients.map((c) => ({ ...c, adoptionPct: adoption(c.activePeople, c.members), co2SavedKg: Math.round(c.sharedKm * CO2_KG_PER_KM) }));
+    const rows = clients.map((c) => ({ ...c, adoptionPct: adoption(c.activePeople, c.members) }));
     return {
       data: {
         days: DAYS,
         sharedTrips: t.sharedTrips,
         ridesShared: t.ridesShared,
         sharedKm: t.sharedKm,
-        co2SavedKg: Math.round(t.sharedKm * CO2_KG_PER_KM),
         fuelSavedLitres: Math.round(t.sharedKm * FUEL_L_PER_KM),
         adoptionPct: adoption(t.activePeople, t.members),
         activePeople: t.activePeople,

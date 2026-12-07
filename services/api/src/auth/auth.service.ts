@@ -27,8 +27,11 @@ export class AuthService {
     return this.prisma.organization.findFirst({ where: { status: 'ACTIVE', emailDomains: { has: domainOf(email) } } });
   }
 
-  /** Only people from a company on RYDO, invited admins and platform admins get a code. */
-  async requestCode(email: string) {
+  /**
+   * Sign-in step 1: may this email sign in here? Only people from a company on RYDO, invited admins and platform
+   * admins may. Throws COMPANY_NOT_ON_RYDO otherwise, so the sign-in page never shows the password step for them.
+   */
+  async checkEmail(email: string) {
     const [company, user] = await Promise.all([
       this.companyFor(email),
       this.prisma.user.findUnique({ where: { email }, include: { platformRoles: true, memberships: { where: { status: { not: 'LEFT' } } } } }),
@@ -37,6 +40,11 @@ export class AuthService {
     if (!company && !known) {
       throw new AppError('COMPANY_NOT_ON_RYDO', "Your company isn't on RYDO yet. Use your work email or ask your HR team.", HttpStatus.BAD_REQUEST);
     }
+  }
+
+  /** Only people from a company on RYDO, invited admins and platform admins get a code. */
+  async requestCode(email: string) {
+    await this.checkEmail(email);
     await this.otp.send(email);
   }
 

@@ -28,6 +28,16 @@ export class AuthController {
     private readonly me: MeService,
   ) {}
 
+  /** Sign-in step 1: checks the email's company domain before the page asks for a password or code. */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('check-email')
+  @HttpCode(200)
+  async checkEmail(@Body(new ZodPipe(otpRequestSchema)) body: OtpRequest) {
+    await this.auth.checkEmail(body.email);
+    return { data: { allowed: true } };
+  }
+
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('otp/request')

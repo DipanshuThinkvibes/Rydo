@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import {
   LICENSE_INFO,
@@ -7,8 +7,10 @@ import {
   licenseIssueSchema,
   licenseReasonSchema,
   licenseState,
+  licenseUpdateSchema,
   orgFeatures,
   type LicenseIssue,
+  type LicenseUpdate,
   type LicenseProduct,
   type LicenseState,
 } from '@rydo/shared';
@@ -41,7 +43,7 @@ export class PlatformLicensesController {
     private readonly audit: AuditService,
   ) {}
 
-  private shape(l: { id: string; organizationId: string; product: string; status: string; startsAt: Date; expiresAt: Date | null; notes: string | null; statusReason: string | null; updatedAt: Date }) {
+  private shape(l: { id: string; organizationId: string; product: string; status: string; startsAt: Date; expiresAt: Date | null; notes: string | null; statusReason: string | null; remindedDays?: number | null; updatedAt: Date }) {
     return {
       id: l.id,
       organizationId: l.organizationId,
@@ -52,6 +54,7 @@ export class PlatformLicensesController {
       daysLeft: licenseDaysLeft(l),
       notes: l.notes,
       statusReason: l.statusReason,
+      remindedDays: l.remindedDays ?? null,
       updatedAt: l.updatedAt,
     };
   }
@@ -116,7 +119,7 @@ export class PlatformLicensesController {
     const row = await this.prisma.license.upsert({
       where: { organizationId_product: { organizationId: id, product } },
       create: { organizationId: id, product, startsAt, expiresAt, notes: b.notes ?? null, issuedById: auth.userId },
-      update: { status: 'ACTIVE', startsAt, expiresAt, statusReason: null, ...(b.notes !== undefined ? { notes: b.notes } : {}), issuedById: auth.userId },
+      update: { status: 'ACTIVE', startsAt, expiresAt, statusReason: null, remindedDays: null, ...(b.notes !== undefined ? { notes: b.notes } : {}), issuedById: auth.userId },
     });
     // Issuing a product also switches its module on, so the licence is the only thing RYDO has to manage.
     const o = await this.prisma.organization.findUniqueOrThrow({ where: { id }, select: { features: true } });
@@ -129,6 +132,27 @@ export class PlatformLicensesController {
       entityId: row.id,
       before: before ? { product, state: licenseState(before), expiresAt: before.expiresAt } : undefined,
       after: { product, startsAt, expiresAt },
+    });
+    return { data: this.shape(row) };
+  }
+
+  /** Change a licence's dates or notes without renewing it: a paused or revoked licence stays that way. */
+  @Patch('organizations/:id/licenses/:product')
+  async update(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Param('product', productPipe) product: LicenseProduct, @Body(new ZodPipe(licenseUpdateSchema)) b: LicenseUpdate) {
+    const l = await this.prisma.license.findUnique({ where: { organizationId_product: { organizationId: id, product } } });
+    if (!l) throw new AppError('NOT_FOUND', 'This company has no such licence. Issue it first.', 404);
+    const startsAt = b.startsAt ? dayStart(b.startsAt) : l.startsAt;
+    const expiresAt = b.expiresAt === undefined ? l.expiresAt : b.expiresAt === null ? null : dayEnd(b.expiresAt);
+    if (expiresAt && expiresAt <= startsAt) throw new AppError('VALIDATION_ERROR', 'The end date must be after the start date.', 400, { expiresAt: 'Pick a date after the start.' });
+    const row = await this.prisma.license.update({ where: { id: l.id }, data: { startsAt, expiresAt, ...(expiresAt?.getTime() !== l.expiresAt?.getTime() ? { remindedDays: null } : {}), ...(b.notes !== undefined ? { notes: b.notes || null } : {}) } });
+    await this.audit.log({
+      organizationId: id,
+      actorUserId: auth.userId,
+      action: 'LICENSE_UPDATED',
+      entityType: 'license',
+      entityId: l.id,
+      before: { product, startsAt: l.startsAt, expiresAt: l.expiresAt, notes: l.notes },
+      after: { product, startsAt: row.startsAt, expiresAt: row.expiresAt, notes: row.notes },
     });
     return { data: this.shape(row) };
   }

@@ -141,3 +141,6 @@ export type ShareToContacts = z.infer<typeof shareToContactsSchema>;
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export const photoUploadSchema = z.object({ contentType: z.enum(PHOTO_TYPES) });
 export const photoConfirmSchema = z.object({ key: z.string().min(10).max(300) });
+
+/** Chat messages are kept for 3 months, then deleted by a nightly job. */
+export const CHAT_RETENTION_DAYS = 90;

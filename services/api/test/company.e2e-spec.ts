@@ -131,9 +131,27 @@ describe('Company admin tools', () => {
     it('creates departments and refuses duplicates', async () => {
       deptA = (await api(app).post(`/api/v1/admin/platform/organizations/${orgs.A}/departments`).set(root()).send({ name: 'Engineering' }).expect(201)).body.data.id;
       deptB = (await api(app).post(`/api/v1/admin/platform/organizations/${orgs.B}/departments`).set(root()).send({ name: 'Engineering' }).expect(201)).body.data.id;
-      await api(app).post('/api/v1/admin/departments').set(as('hrA', 'A')).send({ name: 'Sales' }).expect(403);
       const dup = await api(app).post(`/api/v1/admin/platform/organizations/${orgs.A}/departments`).set(root()).send({ name: 'Engineering' }).expect(409);
       expect(dup.body.error.code).toBe('CONFLICT');
+    });
+
+    it('HR and the Org admin add, rename and delete their own teams, and the Super admin sees them', async () => {
+      const sales = (await api(app).post('/api/v1/admin/departments').set(as('hrA', 'A')).send({ name: 'Sales' }).expect(201)).body.data;
+      expect(sales).toMatchObject({ name: 'Sales', members: 0 });
+      await api(app).post('/api/v1/admin/departments').set(as('adminA', 'A')).send({ name: 'Sales' }).expect(409);
+      await api(app).patch(`/api/v1/admin/departments/${sales.id}`).set(as('adminA', 'A')).send({ name: 'Sales and Marketing' }).expect(200);
+      const seen = (await api(app).get(`/api/v1/admin/platform/organizations/${orgs.A}/departments`).set(root()).expect(200)).body.data;
+      expect(seen.map((d: { name: string }) => d.name)).toContain('Sales and Marketing');
+      expect(await prisma.auditLog.count({ where: { organizationId: orgs.A, action: { in: ['DEPARTMENT_CREATED', 'DEPARTMENT_RENAMED'] }, entityId: sales.id } })).toBe(2);
+      // Riders cannot; offices stay with RYDO.
+      await api(app).post('/api/v1/admin/departments').set(as('riderA', 'A')).send({ name: 'Mine' }).expect(403);
+      // Another company cannot touch this team.
+      await api(app).patch(`/api/v1/admin/departments/${sales.id}`).set(as('adminB', 'B')).send({ name: 'Hacked' }).expect(404);
+      await api(app).delete(`/api/v1/admin/departments/${sales.id}`).set(as('adminB', 'B')).expect(404);
+      await api(app).delete(`/api/v1/admin/departments/${sales.id}`).set(as('adminB', 'A')).expect(403);
+      expect((await prisma.department.findUniqueOrThrow({ where: { id: sales.id } })).name).toBe('Sales and Marketing');
+      await api(app).delete(`/api/v1/admin/departments/${sales.id}`).set(as('hrA', 'A')).expect(200);
+      expect(await prisma.department.count({ where: { id: sales.id } })).toBe(0);
     });
 
     it('assigns only departments of the same company', async () => {
@@ -145,7 +163,6 @@ describe('Company admin tools', () => {
     });
 
     it('deleting a department leaves its people without one', async () => {
-      await api(app).delete(`/api/v1/admin/departments/${deptA}`).set(as('hrA', 'A')).expect(403);
       await api(app).delete(`/api/v1/admin/platform/organizations/${orgs.A}/departments/${deptA}`).set(root()).expect(200);
       expect((await prisma.membership.findUniqueOrThrow({ where: { id: ms.riderA } })).departmentId).toBeNull();
     });

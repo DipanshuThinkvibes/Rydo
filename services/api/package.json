@@ -10,6 +10,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "ts-node prisma/seed.ts",
+    "seed:demo": "dotenv -e .env -- ts-node --transpile-only prisma/demo-thinkvibes.ts",
     "load:api": "dotenv -e .env.load -- prisma migrate deploy && dotenv -e .env.load -- nest start",
     "load:test": "dotenv -e .env.load -- ts-node --transpile-only load/load-test.ts",
     "test": "dotenv -e .env.test -- prisma migrate deploy && dotenv -e .env.test -- jest --config test/jest-e2e.json --runInBand"

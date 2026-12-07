@@ -28,29 +28,32 @@ describe('Account highlights', () => {
     await api(app).get('/api/v1/me/highlights').expect(401);
   });
 
-  it('a rider sees trips, CO2 saved, rating and reliability', async () => {
+  it('a rider sees trips taken, upcoming trips, drivers ridden with and rating', async () => {
     const res = await get(w.as('priya')).expect(200);
     expect(res.body.data.persona).toBe('RIDER');
-    expect(keys(res)).toEqual(['trips', 'co2', 'rating', 'reliability']);
-    const reliability = res.body.data.tiles.find((t: { key: string }) => t.key === 'reliability').value;
-    expect(reliability).toBe(100);
+    expect(keys(res)).toEqual(['trips', 'upcoming', 'drivers', 'rating']);
   });
 
-  it('counts a completed trip and the CO2 it saved', async () => {
-    await prisma.$executeRawUnsafe(`UPDATE rides SET distance_meters = 20000, status = 'COMPLETED' WHERE id = '${w.rideId}'`);
-    await prisma.booking.updateMany({ where: { rideId: w.rideId }, data: { status: 'COMPLETED' } });
+  it('counts a booked trip as upcoming, then as taken once completed', async () => {
     const mine = await prisma.booking.findFirstOrThrow({ where: { rideId: w.rideId } });
     const riderKey = Object.entries(w.ms).find(([, id]) => id === mine.riderMembershipId)![0];
-    const res = await get(w.as(riderKey)).expect(200);
-    const t = Object.fromEntries(res.body.data.tiles.map((x: { key: string; value: number }) => [x.key, x.value]));
+    const tiles = async () => Object.fromEntries((await get(w.as(riderKey)).expect(200)).body.data.tiles.map((x: { key: string; value: number }) => [x.key, x.value]));
+    await prisma.booking.update({ where: { id: mine.id }, data: { status: 'CONFIRMED' } });
+    await prisma.$executeRawUnsafe(`UPDATE rides SET status = 'SCHEDULED' WHERE id = '${w.rideId}'`);
+    expect((await tiles()).upcoming).toBeGreaterThanOrEqual(1);
+
+    await prisma.$executeRawUnsafe(`UPDATE rides SET status = 'COMPLETED' WHERE id = '${w.rideId}'`);
+    await prisma.booking.updateMany({ where: { rideId: w.rideId }, data: { status: 'COMPLETED' } });
+    const t = await tiles();
     expect(t.trips).toBeGreaterThanOrEqual(1);
-    expect(t.co2).toBeGreaterThan(0);
+    expect(t.drivers).toBe(1);
+    expect(t.upcoming).toBe(0);
   });
 
-  it('a driver sees rides offered, riders carried, rating and reliability', async () => {
+  it('a driver sees rides driven, riders carried, trips as rider and rating', async () => {
     const res = await get(w.as('driver')).expect(200);
     expect(res.body.data.persona).toBe('DRIVER');
-    expect(keys(res)).toEqual(['rides', 'riders', 'rating', 'reliability']);
+    expect(keys(res)).toEqual(['rides', 'riders', 'trips', 'rating']);
     const t = Object.fromEntries(res.body.data.tiles.map((x: { key: string; value: number }) => [x.key, x.value]));
     expect(t.rides).toBe(1);
     expect(t.riders).toBeGreaterThanOrEqual(1);

@@ -7,6 +7,7 @@ import { buildWorld, World } from './world';
 /** Calls every route of the API: nothing may answer without sign-in (except the public list), and a plain rider may never use an admin route. */
 const PUBLIC = new Set([
   'GET /api/v1/health',
+  'POST /api/v1/auth/check-email',
   'POST /api/v1/auth/otp/request',
   'POST /api/v1/auth/otp/verify',
   'POST /api/v1/auth/password/login',

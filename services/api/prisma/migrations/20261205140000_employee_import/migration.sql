@@ -1,0 +1,11 @@
+-- AlterTable
+ALTER TABLE "employee_registrations" ALTER COLUMN "phone" DROP NOT NULL,
+ALTER COLUMN "id_last4" DROP NOT NULL,
+ALTER COLUMN "employee_id" DROP NOT NULL,
+ALTER COLUMN "designation" DROP NOT NULL,
+ALTER COLUMN "department" DROP NOT NULL,
+ALTER COLUMN "office" DROP NOT NULL,
+ALTER COLUMN "manager_name" DROP NOT NULL,
+ALTER COLUMN "manager_email" DROP NOT NULL,
+ALTER COLUMN "id_type" DROP NOT NULL;
+

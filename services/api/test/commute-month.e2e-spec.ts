@@ -36,6 +36,25 @@ describe('My week: month view', () => {
     await api(app).get('/api/v1/me/commute?from=2099-01-01&days=31').set(w.as('priya')).expect(400);
   });
 
+  it('a leave can be cut short or cancelled: cleared days are not planned any more, only my own', async () => {
+    const day = (n: number) => { const d = new Date(first()); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    const leave = [1, 2, 3, 4].map((n) => ({ date: day(n), status: 'LEAVE' }));
+    await api(app).put('/api/v1/me/commute').set(w.as('priya')).send({ days: leave }).expect(200);
+    await api(app).put('/api/v1/me/commute').set(w.as('kiran')).send({ days: leave }).expect(200);
+    // back two days early
+    await api(app).post('/api/v1/me/commute/clear').set(w.as('priya')).send({ dates: [day(3), day(4)] }).expect(200);
+    const month = async (who: string) => Object.fromEntries(((await api(app).get(`/api/v1/me/commute?from=${first()}&days=31`).set(w.as(who)).expect(200)).body.data as { date: string; status: string | null }[]).map((d) => [d.date, d.status]));
+    const p = await month('priya');
+    expect([p[day(1)], p[day(2)], p[day(3)], p[day(4)]]).toEqual(['LEAVE', 'LEAVE', null, null]);
+    const k = await month('kiran');
+    expect(k[day(4)]).toBe('LEAVE');
+    // the past cannot be changed, and the body is checked
+    await api(app).post('/api/v1/me/commute/clear').set(w.as('priya')).send({ dates: ['2020-01-01'] }).expect(400);
+    await api(app).post('/api/v1/me/commute/clear').set(w.as('priya')).send({ dates: [] }).expect(400);
+    // another company cannot clear here
+    await api(app).post('/api/v1/me/commute/clear').set(w.as('outsiderRider', w.org)).send({ dates: [day(1)] }).expect(403);
+  });
+
   it('without a start it still gives the next days from today', async () => {
     const days = (await api(app).get('/api/v1/me/commute').set(w.as('priya')).expect(200)).body.data as unknown[];
     expect(days).toHaveLength(14);

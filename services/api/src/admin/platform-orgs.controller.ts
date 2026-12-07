@@ -9,7 +9,10 @@ import {
   EMPLOYEE_ROLES,
   LICENSE_INFO,
   LICENSE_PRODUCTS,
+  licenseState,
   orgFeatures,
+  SETUP_STEPS,
+  type SetupStep,
   platformUpdateOrgSchema,
   supportGrantSchema,
   type ClientSetup,
@@ -60,7 +63,7 @@ export class PlatformOrgsController {
   async detail(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     const org = await this.prisma.organization.findUnique({ where: { id } });
     if (!org) throw new AppError('NOT_FOUND', 'Company not found.', 404);
-    const [[stats], admins, offices, series, recent, support] = await Promise.all([
+    const [[stats], admins, offices, series, recent, support, setup] = await Promise.all([
       this.stats(id),
       this.prisma.membership.findMany({
         where: { organizationId: id, roles: { some: { role: { in: ['ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN'] } } } },
@@ -78,8 +81,9 @@ export class PlatformOrgsController {
           (SELECT count(*)::int FROM rides r WHERE r.organization_id = ${id}::uuid AND r.status <> 'CANCELLED' AND (r.depart_at AT TIME ZONE ${org.timezone})::date = days.d) AS rides,
           (SELECT count(*)::int FROM bookings b JOIN rides r ON r.id = b.ride_id WHERE r.organization_id = ${id}::uuid AND (r.depart_at AT TIME ZONE ${org.timezone})::date = days.d AND b.status NOT IN ('CANCELLED_BY_RIDER', 'CANCELLED_BY_DRIVER')) AS bookings
         FROM days ORDER BY days.d`,
-      this.prisma.auditLog.findMany({ where: { organizationId: id }, orderBy: { id: 'desc' }, take: 12 }),
+      this.prisma.auditLog.findMany({ where: { organizationId: id }, orderBy: { id: 'desc' }, take: 20 }),
       this.prisma.supportGrant.findFirst({ where: { organizationId: id, userId: auth.userId, endedAt: null, expiresAt: { gt: new Date() } } }),
+      this.setupSteps(id),
     ]);
     const actors = await this.names(recent.map((a) => a.actorUserId));
     return {
@@ -92,7 +96,8 @@ export class PlatformOrgsController {
         admins: admins.map((m) => ({ membershipId: m.id, name: m.user.name, email: m.user.email, status: m.status, roles: m.roles.map((r) => r.role), hasPassword: !!m.user.passwordHash })),
         offices,
         series,
-        recent: recent.map((a) => ({ id: a.id.toString(), action: a.action, entityType: a.entityType, createdAt: a.createdAt, actor: a.actorUserId ? actors.get(a.actorUserId) ?? null : null })),
+        setup,
+        recent: recent.map((a) => ({ id: a.id.toString(), action: a.action, entityType: a.entityType, before: a.before, after: a.after, createdAt: a.createdAt, actor: a.actorUserId ? actors.get(a.actorUserId) ?? null : null })),
         support: support ? { grantId: support.id, expiresAt: support.expiresAt, reason: support.reason } : null,
       },
     };
@@ -261,13 +266,65 @@ export class PlatformOrgsController {
     return { data: { ended: ended.count > 0 } };
   }
 
+  /** Emails the company's org admins the setup steps that are still open. */
+  @Post('organizations/:id/remind-setup')
+  @HttpCode(200)
+  async remindSetup(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    const org = await this.prisma.organization.findUnique({ where: { id }, select: { id: true, name: true } });
+    if (!org) throw new AppError('NOT_FOUND', 'Company not found.', 404);
+    const [steps, admins] = await Promise.all([
+      this.setupSteps(id),
+      this.prisma.membership.findMany({ where: { organizationId: id, status: 'ACTIVE', roles: { some: { role: 'ORG_ADMIN' } } }, select: { user: { select: { email: true, name: true } } } }),
+    ]);
+    const missing = steps.filter((s) => !s.done);
+    if (!missing.length) throw new AppError('CONFLICT', 'Setup is already complete.', 409);
+    if (!admins.length) throw new AppError('CONFLICT', 'This company has no org admin to remind. Add one first.', 409);
+    const signIn = `${env().WEB_ORIGIN.split(',')[0]}/sign-in`;
+    for (const a of admins) {
+      await this.messages
+        .sendEmail({
+          to: a.user.email,
+          subject: `A few steps left to start RYDO at ${org.name}`,
+          text: [`Hi ${a.user.name},`, '', `${org.name} is almost ready on RYDO. Still to do:`, ...missing.map((s) => `- ${s.label}`), '', `Sign in: ${signIn}`, '', '— Team RYDO'].join('\n'),
+        })
+        .catch(() => undefined);
+    }
+    await this.audit.log({ organizationId: id, actorUserId: auth.userId, action: 'SETUP_REMINDER_SENT', entityType: 'organization', entityId: id, after: { missing: missing.map((s) => s.key), to: admins.length } });
+    return { data: { sentTo: admins.length, missing: missing.map((s) => s.key) } };
+  }
+
   // ── helpers ──
 
-  private public(o: { id: string; name: string; slug: string; emailDomains: string[]; status: string; timezone: string; features: unknown; maxEmployees: number | null; contactName: string | null; contactEmail: string | null; contactPhone: string | null; createdAt: Date }) {
+  /** Where a client is in its first setup, from live data (no stored progress to keep in step). */
+  private async setupSteps(id: string) {
+    const admin = { organizationId: id, roles: { some: { role: 'ORG_ADMIN' as const } } };
+    const [admins, signedIn, offices, share, employees, ride] = await Promise.all([
+      this.prisma.membership.count({ where: admin }),
+      this.prisma.session.count({ where: { user: { memberships: { some: admin } } } }),
+      this.prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM offices WHERE organization_id = ${id}::uuid`,
+      this.prisma.license.findUnique({ where: { organizationId_product: { organizationId: id, product: 'SHARE' } } }),
+      this.prisma.membership.count({ where: { organizationId: id, status: 'ACTIVE', roles: { some: { role: { in: ['RIDER', 'DRIVER'] } } } } }),
+      this.prisma.ride.findFirst({ where: { organizationId: id }, select: { id: true } }),
+    ]);
+    const done: Record<SetupStep, boolean> = {
+      ADMIN_ADDED: admins > 0,
+      ADMIN_SIGNED_IN: signedIn > 0,
+      OFFICE_ADDED: (offices[0]?.n ?? 0) > 0,
+      SHARE_LICENCE: !!share && licenseState(share) === 'ACTIVE',
+      EMPLOYEES_JOINED: employees > 0,
+      FIRST_RIDE: !!ride,
+    };
+    return (Object.keys(SETUP_STEPS) as SetupStep[]).map((key) => ({ key, label: SETUP_STEPS[key], done: done[key] }));
+  }
+
+
+
+  private public(o: { id: string; name: string; slug: string; emailDomains: string[]; status: string; timezone: string; features: unknown; maxEmployees: number | null; contactName: string | null; contactEmail: string | null; contactPhone: string | null; planName?: string | null; seatPrice?: number | null; billingCycle?: string; createdAt: Date }) {
     return {
       id: o.id, name: o.name, slug: o.slug, emailDomains: o.emailDomains, status: o.status, timezone: o.timezone, createdAt: o.createdAt,
       features: orgFeatures(o.features), maxEmployees: o.maxEmployees,
       contact: { name: o.contactName, email: o.contactEmail, phone: o.contactPhone },
+      plan: { name: o.planName ?? null, seatPrice: o.seatPrice ?? null, billingCycle: o.billingCycle ?? 'MONTHLY' },
     };
   }
 

@@ -56,8 +56,9 @@ export class RideGeneratorService {
         p.destination_label AS "destinationLabel", ST_Y(p.destination::geometry) AS "dLat", ST_X(p.destination::geometry) AS "dLng",
         to_char(p.depart_time, 'HH24:MI') AS "departTime", to_char(p.return_time, 'HH24:MI') AS "returnTime",
         p.days_of_week AS "daysOfWeek", to_char(p.one_off_date, 'YYYY-MM-DD') AS "oneOffDate", p.seats, p.women_only AS "womenOnly", o.timezone
-      FROM ride_plans p JOIN organizations o ON o.id = p.organization_id
-      WHERE p.active AND o.status = 'ACTIVE' AND (${where.planId ?? null}::uuid IS NULL OR p.id = ${where.planId ?? null}::uuid)`;
+      FROM ride_plans p JOIN organizations o ON o.id = p.organization_id JOIN memberships m ON m.id = p.driver_membership_id
+      WHERE p.active AND o.status = 'ACTIVE'
+        AND NOT (m.offer_paused_at IS NOT NULL AND (m.offer_paused_until IS NULL OR m.offer_paused_until > now())) AND (${where.planId ?? null}::uuid IS NULL OR p.id = ${where.planId ?? null}::uuid)`;
   }
 
   /** TO_OFFICE when the destination is within 1 km of one of the company's offices. */

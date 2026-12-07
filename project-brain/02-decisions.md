@@ -106,3 +106,55 @@ Owner's words: "We are the main product owner for RYDO and we will manage this e
 ## 2026-11-27 Company support: a Support role, HR covers by default
 - **Decision:** each company's support (issues, safety reports, feedback) goes to people HR gives the Support role; while nobody has it, HR handles it (then the Org admin). Support is an admin-type account role (no riding), and HR may grant only this role.
 - **Why:** companies asked for a dedicated support desk without losing the default that HR is always responsible.
+
+## 2026-12-04 - Super admin handles company issues only (prototype)
+- **Decision:** the Super admin sees issues a company raises with RYDO, not employee or ride reports. Those, and safety alerts, belong to the company's org admin.
+- **Why:** owner's rule. Not applied to the real code yet: RYDO Support there still has People and Reports and safety.
+
+## 2026-12-05 - Super admin prototype features built into the real web app, on top of the existing design
+- **Decision:** add only what the prototype had and the real Super admin lacked: a Company issues queue (new `company_issues` table, raised by org admins, worked by RYDO), setup progress with an email reminder, a "What happened" history on each client, and a licence "Update" (dates and notes without renewing, so a paused licence stays paused). Existing pages and design stay as they are; the "Renew or change dates" button is now "Renew", next to "Update".
+- **Why:** owner asked to fix the Super admin first, without changing the base design, before the other personas. Setup progress is worked out from live data, so there is no stored progress to keep in step.
+- **Branch:** `dipanshu/rydo-webProto`, started from `dipanshu/rydo-api` because only that branch has the migrations the current code needs (`super-admin-console` does not compile its API).
+
+## 2026-12-05 - Phase 1 client care in the Super admin
+- **Decision:** billing is per active seat (riders and drivers, not admins) × price a month × months in the cycle; amounts are whole rupees; "overdue" is computed, not stored. Licence reminders go 30, 7 and 1 day before the end, each once, reset when the end date changes. Company issues answer within High 4 h, Normal 24 h, Low 72 h; any RYDO action or reply counts as the first answer. Ride policy templates are fixed presets in `@rydo/shared`, not a table. Deleting a company needs it paused and its name typed, and erases its people who had no other company.
+- **Why:** owner asked for these before the first pilot. Fixed presets and computed states keep the data simple; the pause-then-type-name rule makes an accidental delete very unlikely.
+
+## 2026-12-05 - Import employees from a file
+- **Decision:** CSV only (Excel "Save as CSV"), up to 1,000 rows, read in the browser and checked by the server before anything is added. No password column; imported people are active at once and sign in with an email code. Roles by import: HR gives employee or support, the Org admin also hr and ops, only RYDO gives Org admin. Teams must exist; only RYDO may create missing teams from a file, and only for rows that are added. The whole import stops if it would pass the seat limit. People already on RYDO are skipped, never changed.
+- **Why:** owner wanted both HR and the Super admin to add staff lists in bulk. These rules keep the same limits as adding people one by one (company domain, HR role limits, RYDO owns teams, seat limit) and never move passwords around in files.
+
+## 2026-12-05 - Teams belong to the company; the Org admin sees its account
+- **Decision:** HR and the Org admin add, rename and delete their own company's teams (also "Create missing teams" in an import). Offices stay with RYDO. The Org admin (not HR) sees a read-only Company profile (plan, seats, licences, bills, this month) and talks to RYDO on a RYDO support page; HR also sees Reports and Teams & offices. This replaces "Teams must exist; only RYDO may create missing teams" from the import decision.
+- **Why:** owner asked that HR can add teams themselves and that they show on the Super admin's Teams card. Offices decide pickup points and ride matching, so RYDO keeps them. Bills and plan are commercial, so only the Org admin sees them.
+
+## 2026-12-05 - Org admin part 2: ratings, pauses, change requests
+- **Decision:** a driver's or team's average rating shows only after 5 ratings; teams are ranked by that rating, then by rides offered. HR or the Org admin can pause offering or booking rides for one person (1, 3, 7, 14, 30 days or until lifted, reason required, person emailed); a pause is two columns per feature on the membership, not a new table, and is checked in search, the ride generator, new ride plans and ride requests. Admin accounts and yourself cannot be paused. Company details stay RYDO-owned: the Org admin asks for changes through a Company details issue. What each licence gives is a fixed list in @rydo/shared.
+- **Why:** owner asked for this. Five ratings stop one bad or good trip from deciding a ranking. Pauses are lighter than suspending the whole account and need no extra query per screen (one join condition). Change requests reuse the company-issues queue, so RYDO has one place to work from.
+
+## 2026-12-06 - Employee web: port only what the web needs from Anjali's app
+- **Decision:** no merge of `anjali/rydo-dev`; port nearby suggestions, alternatives, histories, plan edit, request view, one seat per rider, cancel fixes and chat kept 3 months. Nearby suggestions follow this branch's rules (5 km soft pickup, cross-company network) and are used only in the rider's own search; automatic booking stays strict. Not ported: profile field locking, extra car types, records check, photoRequired, and `additionalPhone` (this branch already has `altPhone`).
+- **Why:** owner said "copy only what the web need, and fix problems". The skipped parts would break web editing or duplicate fields that already exist.
+
+## 2026-12-06 - RYDO Share extras
+- **Decision:**
+  - Ride alerts only notify, on chosen weekdays, up to 5 per person, each ride announced once. The waitlist stays the one-date "book me a seat" tool.
+  - Regular rides need one yes from the driver, then book the next 14 days of that leg quietly (no auto-accept noise, one summary), skipping leave and WFH days.
+  - Green points = 10 per shared trip + 1 per km (pickup-to-drop straight line x 1.25), for riders and drivers. They are computed on the fly, not stored. Teams count only with 2+ people. Names show as "Rahul S.".
+  - Rides around the pickup use a 5 km circle (owner changed it from 500 m the same day) and the window of the search form, and show before a search. Find a ride starts from the browser location when no trip is given.
+- **Why:**
+  - Owner asked for the suggested Share features and for Rapido/Uber-style icons.
+  - Separate alerts avoid surprise bookings, and quiet regular bookings avoid daily spam for the driver.
+  - Points computed on the fly need no new table or job and stay correct after cancellations.
+  - 5 km shows enough cars and bikes to give a feel for the area. The match itself still decides which rides really go your way.
+
+## 2026-12-06 - No green points, no CO₂; leave can be cut short
+- **Decision:**
+  - Green points and every CO₂ figure are removed from all personas. Home shows km covered and rides completed this month instead.
+  - A leave can be cancelled for one day, cut short from a day onward, or cancelled whole. Usual ride days go back to ride days, and other days become "not planned" (new `POST /me/commute/clear`).
+  - Google Calendar clashes are decided in My week too, with the same two choices as in calendar settings.
+- **Why:** owner said green points and CO₂ are unnecessary and km and trip counts are what people understand. People could not undo a leave easily.
+
+## 2026-12-06 My week: home first, and each ride day says which way
+- **Decision:** My week is three numbered steps (home, usual week, calendar), and steps 2–3 are locked until a home is saved. A ride day can need both rides, only Home → Office or only Office → Home: a leg that is not needed is stored as a null time (no schema change). A tap on a calendar day only opens it; a leave of several days starts from a button.
+- **Why:** without a home the planner cannot search, so every later step failed quietly. Many people come in by one route and go back another way (a colleague, a late meeting), so one-way days must be easy. A tap that started a leave surprised people who only wanted to change a day's times.

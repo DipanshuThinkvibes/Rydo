@@ -25,6 +25,14 @@ describe('Auth (email OTP)', () => {
     expect(messages.sent).toHaveLength(0);
   });
 
+  it('checks the email domain before sign-in', async () => {
+    await api(app).post('/api/v1/auth/check-email').send({ email: 'someone@acme.test' }).expect(200);
+    const res = await api(app).post('/api/v1/auth/check-email').send({ email: 'someone@unknown.test' }).expect(400);
+    expect(res.body.error.code).toBe('COMPANY_NOT_ON_RYDO');
+    expect((await api(app).post('/api/v1/auth/check-email').send({ email: 'nope' }).expect(400)).body.error.code).toBe('VALIDATION_ERROR');
+    expect(messages.sent).toHaveLength(0);
+  });
+
   it('validates input with field errors', async () => {
     const res = await api(app).post('/api/v1/auth/otp/request').send({ email: 'not-an-email' }).expect(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { commuteUpdateSchema, homePlaceSchema, preferredDriverSchema, waitlistCreateSchema, type CommuteUpdate, type Place, type WaitlistCreate } from '@rydo/shared';
+import { commuteClearSchema, commuteUpdateSchema, homePlaceSchema, preferredDriverSchema, waitlistCreateSchema, type CommuteClear, type CommuteUpdate, type Place, type WaitlistCreate } from '@rydo/shared';
 import { ZodPipe } from '../common/zod.pipe';
 import { Org, type OrgContext } from '../common/request-context';
 import { OrgScoped, RequireFeature } from '../tenancy/decorators';
@@ -74,6 +74,13 @@ export class CommuteController {
   @Put('commute')
   async update(@Org() org: OrgContext, @Body(new ZodPipe(commuteUpdateSchema)) b: CommuteUpdate) {
     return { data: await this.commute.update(org, b) };
+  }
+
+  /** Takes days off the plan, for example to cut a leave short or cancel it: they show as "not planned" again. */
+  @Post('commute/clear')
+  @HttpCode(200)
+  async clear(@Org() org: OrgContext, @Body(new ZodPipe(commuteClearSchema)) b: CommuteClear) {
+    return { data: await this.commute.clear(org, b.dates) };
   }
 
   @Post('commute/plan')

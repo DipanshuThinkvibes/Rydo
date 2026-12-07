@@ -1,7 +1,10 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { addSupportMemberSchema, EMPLOYEE_ROLES, isAdminAccount, memberListQuerySchema, setRolesSchema, SUPPORT_ROLE, updateMemberSchema, type AddSupportMember, type OrgRoleName } from '@rydo/shared';
+import {
+  addSupportMemberSchema, EMPLOYEE_ROLES, isAdminAccount, MEMBER_PAUSE_LABEL, memberDetailsSchema, memberListQuerySchema, memberPauseSchema, memberResumeSchema, pausedNow, setRolesSchema, SUPPORT_ROLE, updateMemberSchema,
+  type AddSupportMember, type MemberDetails, type MemberPause, type MemberPauseFeature, type OrgRoleName,
+} from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -29,6 +32,8 @@ export class MembersController {
         organizationId: org.organizationId,
         ...(q.status ? { status: q.status } : {}),
         ...(q.q ? { user: { OR: [{ name: { contains: q.q, mode: 'insensitive' } }, { email: { contains: q.q, mode: 'insensitive' } }] } } : {}),
+        ...(q.team ? { departmentId: q.team === 'none' ? null : q.team } : {}),
+        ...(q.office ? { id: { in: await this.inOffice(org.organizationId, q.office) } } : {}),
       },
       include: { user: { select: { name: true, email: true } }, roles: true, department: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
@@ -56,6 +61,12 @@ export class MembersController {
         };
       }),
     };
+  }
+
+  /** People of this company who gave this office name (any case). */
+  private async inOffice(organizationId: string, office: string) {
+    const rows = await this.prisma.employeeRegistration.findMany({ where: { organizationId, office: { equals: office, mode: 'insensitive' } }, select: { membershipId: true } });
+    return rows.map((r) => r.membershipId);
   }
 
   /** Loads a membership only if it belongs to the caller's company; otherwise it does not exist for them. */
@@ -226,5 +237,140 @@ export class MembersController {
       await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'ROLES_CHANGED', entityType: 'membership', entityId: id, before: { roles: before }, after: body }, tx);
     });
     return { data: { id, roles: body.roles } };
+  }
+
+  /** One person's full picture for HR: account, work details, roles, driving, numbers and any pauses. Company wall applies. */
+  @Get(':id')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
+  async one(@Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string) {
+    const m = await this.prisma.membership.findFirst({
+      where: { id, organizationId: org.organizationId },
+      include: {
+        user: { select: { name: true, email: true, phone: true } },
+        roles: true,
+        department: { select: { id: true, name: true } },
+        driver: { include: { vehicles: { where: { active: true }, orderBy: { isDefault: 'desc' } } } },
+      },
+    });
+    if (!m) throw new AppError('NOT_FOUND', 'Employee not found.', 404);
+    const [reg, [n]] = await Promise.all([
+      this.prisma.employeeRegistration.findUnique({ where: { membershipId: id } }),
+      this.prisma.$queryRaw<Record<string, number | null>[]>`
+        SELECT
+          (SELECT count(*)::int FROM rides WHERE driver_membership_id = ${id}::uuid AND status <> 'CANCELLED') AS "ridesOffered",
+          (SELECT count(*)::int FROM rides WHERE driver_membership_id = ${id}::uuid AND status = 'COMPLETED') AS "ridesCompleted",
+          (SELECT count(*)::int FROM bookings WHERE rider_membership_id = ${id}::uuid AND status = 'COMPLETED') AS "tripsTaken",
+          (SELECT count(*)::int FROM bookings WHERE rider_membership_id = ${id}::uuid AND status = 'NO_SHOW') AS "noShows",
+          (SELECT count(*)::int FROM ratings g JOIN rides r ON r.id = g.ride_id WHERE g.ratee_membership_id = ${id}::uuid AND r.driver_membership_id = ${id}::uuid) AS "driverRatings",
+          (SELECT round(avg(g.stars)::numeric, 1)::float FROM ratings g JOIN rides r ON r.id = g.ride_id WHERE g.ratee_membership_id = ${id}::uuid AND r.driver_membership_id = ${id}::uuid) AS "driverRating",
+          (SELECT round(avg(g.stars)::numeric, 1)::float FROM ratings g JOIN rides r ON r.id = g.ride_id WHERE g.ratee_membership_id = ${id}::uuid AND r.driver_membership_id <> ${id}::uuid) AS "riderRating",
+          (SELECT max(r.depart_at) FROM rides r WHERE r.driver_membership_id = ${id}::uuid AND r.status = 'COMPLETED') AS "lastDrove",
+          (SELECT max(r.depart_at) FROM bookings b JOIN rides r ON r.id = b.ride_id WHERE b.rider_membership_id = ${id}::uuid AND b.status = 'COMPLETED') AS "lastRode"`,
+    ]);
+    const pause = (at: Date | null, until: Date | null) => ({ on: pausedNow(at, until), since: at, until });
+    return {
+      data: {
+        id: m.id,
+        name: m.user.name,
+        email: m.user.email,
+        phone: m.user.phone ?? reg?.phone ?? null,
+        status: m.status,
+        roles: m.roles.map((r) => r.role),
+        team: m.department,
+        joinedVia: m.joinedVia,
+        joinedAt: m.createdAt,
+        decidedAt: m.decidedAt,
+        isMe: m.id === org.membershipId,
+        reliability: Number(m.reliabilityScore),
+        work: {
+          employeeId: reg?.employeeId ?? m.employeeCode,
+          designation: reg?.designation ?? null,
+          office: reg?.office ?? null,
+          managerName: reg?.managerName ?? null,
+          managerEmail: reg?.managerEmail ?? null,
+          idType: reg?.idType ?? null,
+          idLast4: reg?.idLast4 ?? null,
+        },
+        driver: m.driver
+          ? {
+              status: m.driver.status,
+              verifiedAt: m.driver.verifiedAt,
+              licenseClass: m.driver.licenseClass,
+              drivingSince: m.driver.drivingSince,
+              vehicles: m.driver.vehicles.map((v) => ({ id: v.id, type: v.type, carType: v.carType, make: v.make, model: v.model, color: v.color, plateNumber: v.plateNumber, seats: v.seatCapacity, hasAc: v.hasAc, fuelType: v.fuelType, year: v.manufactureYear, check: v.checkStatus, isDefault: v.isDefault })),
+            }
+          : null,
+        numbers: n,
+        pauses: { offer: pause(m.offerPausedAt, m.offerPausedUntil), book: pause(m.bookPausedAt, m.bookPausedUntil), reason: m.pauseReason },
+        blockedByRydo: m.platformBlockedAt ? { since: m.platformBlockedAt, until: m.platformBlockedUntil } : null,
+      },
+    };
+  }
+
+  /** HR corrects work details. The name is the person's RYDO name; the rest is what the company keeps about them. */
+  @Patch(':id/details')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
+  async details(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(memberDetailsSchema)) b: MemberDetails) {
+    const m = await this.inMyCompany(org, id);
+    if (b.managerEmail) {
+      const company = await this.prisma.organization.findUniqueOrThrow({ where: { id: org.organizationId }, select: { emailDomains: true } });
+      if (!company.emailDomains.includes(b.managerEmail.split('@')[1] ?? '') || b.managerEmail === m.user.email) {
+        throw new AppError('VALIDATION_ERROR', `The manager's email should be another @${company.emailDomains[0]} address.`, 400, { managerEmail: `Use a @${company.emailDomains[0]} address` });
+      }
+    }
+    const before = await this.prisma.employeeRegistration.findUnique({ where: { membershipId: id } });
+    const work = { employeeId: b.employeeId, designation: b.designation, office: b.office, managerName: b.managerName, managerEmail: b.managerEmail };
+    await this.prisma.$transaction(async (tx) => {
+      if (b.name) await tx.user.update({ where: { id: m.userId }, data: { name: b.name } });
+      if (b.employeeId !== undefined) await tx.membership.update({ where: { id }, data: { employeeCode: b.employeeId } });
+      await tx.employeeRegistration.upsert({
+        where: { membershipId: id },
+        update: { ...work, ...(b.name ? { fullName: b.name } : {}) },
+        create: { organizationId: org.organizationId, membershipId: id, userId: m.userId, fullName: b.name ?? m.user.name ?? m.user.email, idType: null, ...work },
+      });
+      await this.audit.log(
+        {
+          organizationId: org.organizationId, actorUserId: auth.userId, action: 'MEMBER_DETAILS_CHANGED', entityType: 'membership', entityId: id,
+          before: { name: m.user.name, employeeId: before?.employeeId ?? null, designation: before?.designation ?? null, office: before?.office ?? null, managerName: before?.managerName ?? null, managerEmail: before?.managerEmail ?? null },
+          after: b,
+        },
+        tx,
+      );
+    });
+    return this.one(org, id);
+  }
+
+  /** Pause offering or booking rides for a while (or until lifted). The person keeps their account and everything else. */
+  @Post(':id/pause')
+  @HttpCode(200)
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
+  async pause(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(memberPauseSchema)) b: MemberPause) {
+    const m = await this.inMyCompany(org, id);
+    if (id === org.membershipId) throw new AppError('CONFLICT', "You can't pause yourself.", 409);
+    if (m.status !== 'ACTIVE') throw new AppError('CONFLICT', `Only active people can be paused (this one is ${m.status.toLowerCase()}).`, 409);
+    if (isAdminAccount(m.roles.map((r) => r.role as OrgRoleName))) throw new AppError('CONFLICT', "Admin accounts don't ride or drive, so there is nothing to pause.", 409);
+    const now = new Date();
+    const until = b.days ? new Date(now.getTime() + b.days * 86_400_000) : null;
+    const data = b.feature === 'OFFER' ? { offerPausedAt: now, offerPausedUntil: until } : { bookPausedAt: now, bookPausedUntil: until };
+    await this.prisma.membership.update({ where: { id }, data: { ...data, pauseReason: b.reason } });
+    await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'MEMBER_FEATURE_PAUSED', entityType: 'membership', entityId: id, after: { feature: b.feature, until, reason: b.reason } });
+    const company = await this.prisma.organization.findUniqueOrThrow({ where: { id: org.organizationId }, select: { name: true } });
+    const when = until ? `until ${until.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}` : 'until your HR team lifts it';
+    await this.messages
+      .sendEmail({ to: m.user.email, subject: `${MEMBER_PAUSE_LABEL[b.feature]} is paused on RYDO`, text: `Your HR team at ${company.name} paused ${MEMBER_PAUSE_LABEL[b.feature].toLowerCase()} for you on RYDO, ${when}.\n\nReason: ${b.reason}\n\nEverything else in your account works as before. Ask HR if you have questions.` })
+      .catch(() => undefined);
+    return this.one(org, id);
+  }
+
+  @Post(':id/resume')
+  @HttpCode(200)
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
+  async resume(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(memberResumeSchema)) b: { feature: MemberPauseFeature }) {
+    const m = await this.inMyCompany(org, id);
+    const other = b.feature === 'OFFER' ? pausedNow(m.bookPausedAt, m.bookPausedUntil) : pausedNow(m.offerPausedAt, m.offerPausedUntil);
+    const data = b.feature === 'OFFER' ? { offerPausedAt: null, offerPausedUntil: null } : { bookPausedAt: null, bookPausedUntil: null };
+    await this.prisma.membership.update({ where: { id }, data: { ...data, ...(other ? {} : { pauseReason: null }) } });
+    await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'MEMBER_FEATURE_RESUMED', entityType: 'membership', entityId: id, after: { feature: b.feature } });
+    return this.one(org, id);
   }
 }

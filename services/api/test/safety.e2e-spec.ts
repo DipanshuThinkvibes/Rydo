@@ -163,6 +163,11 @@ describe('Safety, profile and car filters', () => {
       expect((await api(app).get('/api/v1/me/profile').set(w.as('priya')).expect(200)).body.data.photoUrl).toBeNull();
     });
 
+    it('shows the employee ID on my own profile', async () => {
+      await prisma.membership.update({ where: { id: w.ms.arjun }, data: { employeeCode: 'EMP-204' } });
+      expect((await api(app).get('/api/v1/me/profile').set(w.as('arjun')).expect(200)).body.data).toMatchObject({ employeeId: 'EMP-204' });
+    });
+
     it('updates the phone number, which stays private', async () => {
       await api(app).patch('/api/v1/me').set(w.as('driver')).send({ phone: 'not a phone' }).expect(400);
       await api(app).patch('/api/v1/me').set(w.as('driver')).send({ phone: '+91 99999 88888' }).expect(200);

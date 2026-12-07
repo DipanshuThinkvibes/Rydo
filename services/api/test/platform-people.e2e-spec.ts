@@ -169,7 +169,7 @@ describe('Super admin: carpool impact numbers', () => {
     expect(trips).toBeGreaterThan(0);
     expect(res).toMatchObject({ days: 30, sharedTrips: trips, ridesShared: 1, clients: 2 });
     expect(res.sharedKm).toBeGreaterThanOrEqual(10 * trips);
-    expect(res.co2SavedKg).toBe(Math.round(res.sharedKm * 0.12));
+    expect(res).not.toHaveProperty('co2SavedKg');
     expect(res.adoptionPct).toBeGreaterThan(0);
     expect(res.adoptionPct).toBeLessThanOrEqual(100);
     expect(res.weeks).toHaveLength(8);

@@ -12,8 +12,6 @@ export interface Highlight {
   href?: string;
 }
 
-/** Average car: about 120 g CO2 per km. Every shared seat is one car trip not made. */
-const CO2_KG_PER_KM = 0.12;
 const ORDER: OrgRoleName[] = ['ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'DRIVER', 'RIDER'];
 
 /**
@@ -104,36 +102,38 @@ export class HighlightsController {
       ];
     }
 
-    const [mine, rating, reliability] = await Promise.all([
-      persona === 'DRIVER'
-        ? this.prisma.$queryRaw<{ rides: number; riders: number }[]>`
-            SELECT count(DISTINCT r.id)::int AS rides, COALESCE(sum(b.seats), 0)::int AS riders
-            FROM rides r LEFT JOIN bookings b ON b.ride_id = r.id AND b.status = 'COMPLETED'
-            WHERE r.organization_id = ${organizationId}::uuid AND r.driver_membership_id = ${me}::uuid AND r.status = 'COMPLETED'`
-        : this.prisma.$queryRaw<{ trips: number; km: number }[]>`
-            SELECT count(*)::int AS trips, COALESCE(round(sum(r.distance_meters * b.seats) / 1000.0), 0)::int AS km
-            FROM bookings b JOIN rides r ON r.id = b.ride_id
-            WHERE b.organization_id = ${organizationId}::uuid AND b.rider_membership_id = ${me}::uuid AND b.status = 'COMPLETED'`,
-      this.rating(organizationId, me),
-      this.prisma.membership.findUniqueOrThrow({ where: { id: me }, select: { reliabilityScore: true } }),
-    ]);
-    const r = Number(reliability.reliabilityScore);
+    // Rider side: trips done, trips booked ahead, and how many different colleagues have driven me.
+    const riderSide = this.prisma.$queryRaw<{ trips: number; upcoming: number; drivers: number }[]>`
+      SELECT count(*) FILTER (WHERE b.status = 'COMPLETED')::int AS trips,
+             count(*) FILTER (WHERE b.status IN ('CONFIRMED', 'BOARDED') AND r.status IN ('SCHEDULED', 'FULL', 'IN_PROGRESS'))::int AS upcoming,
+             count(DISTINCT r.driver_membership_id) FILTER (WHERE b.status = 'COMPLETED')::int AS drivers
+      FROM bookings b JOIN rides r ON r.id = b.ride_id
+      WHERE b.organization_id = ${organizationId}::uuid AND b.rider_membership_id = ${me}::uuid`;
+    void auth;
+
     if (persona === 'DRIVER') {
-      const d = mine[0] as { rides: number; riders: number } | undefined;
+      const [drove, rode, rating] = await Promise.all([
+        this.prisma.$queryRaw<{ rides: number; riders: number }[]>`
+          SELECT count(DISTINCT r.id)::int AS rides, COALESCE(sum(b.seats), 0)::int AS riders
+          FROM rides r LEFT JOIN bookings b ON b.ride_id = r.id AND b.status = 'COMPLETED'
+          WHERE r.organization_id = ${organizationId}::uuid AND r.driver_membership_id = ${me}::uuid AND r.status = 'COMPLETED'`,
+        riderSide,
+        this.rating(organizationId, me),
+      ]);
       return [
-        { key: 'rides', label: 'rides offered', value: d?.rides ?? 0, href: '/drive' },
-        { key: 'riders', label: 'riders carried', value: d?.riders ?? 0 },
+        { key: 'rides', label: 'rides driven', value: drove[0]?.rides ?? 0, href: '/drive' },
+        { key: 'riders', label: 'riders carried', value: drove[0]?.riders ?? 0 },
+        { key: 'trips', label: 'trips as rider', value: rode[0]?.trips ?? 0, href: '/trips' },
         { key: 'rating', label: 'rating', value: rating },
-        { key: 'reliability', label: 'reliability', value: r },
       ];
     }
-    const t = mine[0] as { trips: number; km: number } | undefined;
-    void auth;
+    const [rode, rating] = await Promise.all([riderSide, this.rating(organizationId, me)]);
+    const t = rode[0];
     return [
       { key: 'trips', label: 'trips taken', value: t?.trips ?? 0, href: '/trips' },
-      { key: 'co2', label: 'kg CO₂ saved', value: Math.round((t?.km ?? 0) * CO2_KG_PER_KM) },
+      { key: 'upcoming', label: 'upcoming trips', value: t?.upcoming ?? 0, href: '/trips' },
+      { key: 'drivers', label: 'drivers ridden with', value: t?.drivers ?? 0 },
       { key: 'rating', label: 'rating', value: rating },
-      { key: 'reliability', label: 'reliability', value: r },
     ];
   }
 }

@@ -131,6 +131,15 @@ export class CommuteService {
     return this.week(org);
   }
 
+  /** Removes my plan for these days (today or later, in the company time zone). Rides already booked stay booked. */
+  async clear(org: Org, dates: string[]) {
+    const [{ today }] = await this.prisma.$queryRaw<{ today: string }[]>`
+      SELECT to_char((now() AT TIME ZONE timezone)::date, 'YYYY-MM-DD') AS today FROM organizations WHERE id = ${org.organizationId}::uuid`;
+    if (dates.some((d) => d < today)) throw new AppError('VALIDATION_ERROR', 'Past days cannot be changed.', 400, { dates: 'Use today or a later day' });
+    await this.prisma.commuteDay.deleteMany({ where: { membershipId: org.membershipId, date: { in: dates.map((d) => new Date(`${d}T00:00:00Z`)) } } });
+    return this.week(org);
+  }
+
   /** Finds rides for every office day in the next `horizon` days that has no ride yet. */
   async plan(org: Org, horizon = 7) {
     const [home, office] = await Promise.all([this.home(org.membershipId), this.office(org)]);

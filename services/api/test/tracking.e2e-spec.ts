@@ -214,7 +214,9 @@ describe('Live trips', () => {
     expect(s.totals).toMatchObject({ ridesCompleted: 1, tripsCompleted: 1, noShows: 2, sosRaised: 1, activeRiders: 1, activeDrivers: 1 });
     expect(s.totals.sharedKm).toBeGreaterThan(0);
     expect(s.series).toHaveLength(1);
-    expect(s.drivers[0]).toMatchObject({ name: 'driver person', rides: 1, riders: 1, rating: 5 });
+    expect(s.drivers[0]).toMatchObject({ name: 'driver person', rides: 1, riders: 1, ratings: 1, rating: null }); // a rating shows only after 5
+    expect(s.totals).toMatchObject({ usingRydo: 2, verifiedDrivers: 1, ratings: 1, avgRating: 5 });
+    expect(s.departments[0]).toMatchObject({ department: 'No team', rides: 1, drivers: 1, ratings: 1, rating: null });
     await api(app).get(`/api/v1/admin/reports/summary?from=${today}&to=2020-01-01`).set(as('ops')).expect(400);
     await api(app).get(`/api/v1/admin/reports/summary?from=${today}&to=${today}`).set(as('priya')).expect(403);
 

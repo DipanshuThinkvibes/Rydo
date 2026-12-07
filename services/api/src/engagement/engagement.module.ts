@@ -19,5 +19,6 @@ import { ProfileController } from './profile.controller';
 @Module({
   controllers: [DevicesController, IssuesController, ChatController, FeedbackController, SurveysController, AnnouncementsController, EmergencyContactsController, BlocksController, ShareToContactsController, ProfileController],
   providers: [IssuesService, ChatService, FeedbackService, SurveysService],
+  exports: [ChatService], // the nightly chat clean-up (jobs)
 })
 export class EngagementModule {}

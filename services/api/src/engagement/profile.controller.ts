@@ -96,7 +96,7 @@ export class ProfileController {
   async profile(@Auth() auth: AuthContext, @Org() org: OrgContext) {
     const [user, m, rating, asDriver, asRider, contacts] = await Promise.all([
       this.prisma.user.findUniqueOrThrow({ where: { id: auth.userId }, select: { name: true, email: true, phone: true, gender: true, photoKey: true } }),
-      this.prisma.membership.findUniqueOrThrow({ where: { id: org.membershipId }, select: { reliabilityScore: true, department: { select: { name: true } }, driver: { select: { status: true, preferences: true } } } }),
+      this.prisma.membership.findUniqueOrThrow({ where: { id: org.membershipId }, select: { reliabilityScore: true, employeeCode: true, department: { select: { name: true } }, driver: { select: { status: true, preferences: true } } } }),
       this.rating(org.organizationId, org.membershipId, true),
       this.prisma.ride.count({ where: { organizationId: org.organizationId, driverMembershipId: org.membershipId, status: 'COMPLETED' } }),
       this.prisma.booking.count({ where: { organizationId: org.organizationId, riderMembershipId: org.membershipId, status: 'COMPLETED' } }),
@@ -110,6 +110,8 @@ export class ProfileController {
         gender: user.gender,
         photoUrl: await this.photoUrl(user.photoKey),
         department: m.department?.name ?? null,
+        /** The employee ID given at sign-up (fixed; HR can see it too). */
+        employeeId: m.employeeCode ?? null,
         roles: org.roles,
         reliabilityScore: Number(m.reliabilityScore),
         rating,

@@ -23,7 +23,7 @@ describe('Ride matching by percent', () => {
 
   const search = async (pickup: ReturnType<typeof at>, drop: ReturnType<typeof at>) => {
     const res = await api(app).post('/api/v1/rides/search').set(w.as('kiran')).send({ pickup, drop, date: tomorrow, fromTime: '08:00', toTime: '09:30', seats: 1 }).expect(200);
-    return res.body.data as { rideId: string; score: number; pickupDistanceMeters: number; reasons: string[] }[];
+    return res.body.data as { rideId: string; score: number; pickupDistanceMeters: number; reasons: string[]; nearby: boolean }[];
   };
 
   it('a pickup on the route and the same drop gives a high match', async () => {
@@ -45,10 +45,12 @@ describe('Ride matching by percent', () => {
     expect(await search(at(north(HOME, 7), 'Too far'), at(OFFICE, 'Office'))).toHaveLength(0);
   });
 
-  it('a different drop is not shown, even if it is on the way', async () => {
+  it('a different drop is never a direct match; on the way it is only a nearby suggestion', async () => {
     const elsewhere = north(OFFICE, 3);
-    expect(await search(at(HOME, 'Home'), at(elsewhere, 'Another place'))).toHaveLength(0);
+    const other = await search(at(HOME, 'Home'), at(elsewhere, 'Another place'));
+    expect(other.every((m) => m.nearby)).toBe(true);
     const nearby = await search(at(HOME, 'Home'), at(north(OFFICE, 0.4), 'Office gate'));
     expect(nearby).toHaveLength(1); // within 1 km of the ride's drop counts as the same place
+    expect(nearby[0].nearby).toBe(false);
   });
 });

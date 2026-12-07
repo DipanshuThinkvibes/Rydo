@@ -17,8 +17,8 @@ const rangeSchema = z
   .refine((r) => (new Date(r.to).getTime() - new Date(r.from).getTime()) / 86_400_000 <= 366, { message: 'Pick at most one year', path: ['to'] });
 type Range = z.infer<typeof rangeSchema>;
 
-/** Average car: about 120 g CO2 per km. Every seat shared is one car trip not made. */
-const CO2_KG_PER_KM = 0.12;
+/** A driver's or team's average rating is shown only once it rests on this many ratings. */
+const MIN_RATINGS = 5;
 
 /** CSV cell: quoted, and safe to open in Excel (no formula injection). */
 function cell(v: unknown) {
@@ -58,7 +58,17 @@ export class ReportsController {
           (SELECT count(DISTINCT rider_membership_id)::int FROM bb WHERE status = 'COMPLETED') AS "activeRiders",
           (SELECT count(DISTINCT driver_membership_id)::int FROM rr WHERE status = 'COMPLETED') AS "activeDrivers",
           (SELECT COALESCE(round(sum(distance_meters * seats) / 1000.0), 0)::int FROM bb WHERE status = 'COMPLETED') AS "sharedKm",
-          (SELECT count(*)::int FROM sos_events s JOIN rr ON rr.id = s.ride_id) AS "sosRaised"`,
+          (SELECT count(*)::int FROM sos_events s JOIN rr ON rr.id = s.ride_id) AS "sosRaised",
+          (SELECT count(*)::int FROM memberships m WHERE m.organization_id = ${id}::uuid AND m.status = 'ACTIVE') AS "employees",
+          (SELECT count(*)::int FROM memberships m WHERE m.organization_id = ${id}::uuid AND m.status = 'PENDING') AS "pendingApprovals",
+          (SELECT count(*)::int FROM memberships m, o WHERE m.organization_id = ${id}::uuid AND m.status = 'ACTIVE' AND (m.created_at AT TIME ZONE o.tz)::date BETWEEN ${r.from}::date AND ${r.to}::date) AS "joined",
+          (SELECT count(*)::int FROM (SELECT rider_membership_id AS who FROM bb WHERE status = 'COMPLETED' UNION SELECT driver_membership_id FROM rr WHERE status = 'COMPLETED') u) AS "usingRydo",
+          (SELECT count(*)::int FROM driver_profiles d JOIN memberships m ON m.id = d.membership_id WHERE m.organization_id = ${id}::uuid AND m.status = 'ACTIVE' AND d.status = 'VERIFIED') AS "verifiedDrivers",
+          (SELECT count(*)::int FROM driver_profiles d JOIN memberships m ON m.id = d.membership_id, o WHERE m.organization_id = ${id}::uuid AND d.status = 'VERIFIED' AND (d.verified_at AT TIME ZONE o.tz)::date BETWEEN ${r.from}::date AND ${r.to}::date) AS "newDrivers",
+          (SELECT round(avg(g.stars)::numeric, 1)::float FROM ratings g JOIN rr ON rr.id = g.ride_id WHERE g.ratee_membership_id = rr.driver_membership_id) AS "avgRating",
+          (SELECT count(*)::int FROM ratings g JOIN rr ON rr.id = g.ride_id WHERE g.ratee_membership_id = rr.driver_membership_id) AS "ratings",
+          (SELECT count(*)::int FROM issue_reports i, o WHERE i.organization_id = ${id}::uuid AND (i.created_at AT TIME ZONE o.tz)::date BETWEEN ${r.from}::date AND ${r.to}::date) AS "issuesReported",
+          (SELECT count(*)::int FROM issue_reports i WHERE i.organization_id = ${id}::uuid AND i.status <> 'RESOLVED') AS "issuesOpen"`,
       this.prisma.$queryRaw<{ day: string; rides: number; bookings: number }[]>`
         WITH o AS (SELECT timezone AS tz FROM organizations WHERE id = ${id}::uuid)
         SELECT to_char(d::date, 'YYYY-MM-DD') AS day,
@@ -69,7 +79,8 @@ export class ReportsController {
       this.prisma.$queryRaw<object[]>`
         SELECT u.name, count(DISTINCT r.id)::int AS rides,
           COALESCE(sum(b.seats) FILTER (WHERE b.status = 'COMPLETED'), 0)::int AS riders,
-          (SELECT round(avg(stars)::numeric, 1)::float FROM ratings g WHERE g.ratee_membership_id = r.driver_membership_id) AS rating
+          (SELECT count(*)::int FROM ratings g JOIN rides gr ON gr.id = g.ride_id WHERE g.ratee_membership_id = r.driver_membership_id AND gr.driver_membership_id = r.driver_membership_id) AS ratings,
+          (SELECT CASE WHEN count(*) >= ${MIN_RATINGS} THEN round(avg(stars)::numeric, 1)::float END FROM ratings g JOIN rides gr ON gr.id = g.ride_id WHERE g.ratee_membership_id = r.driver_membership_id AND gr.driver_membership_id = r.driver_membership_id) AS rating
         FROM rides r
         JOIN organizations o ON o.id = r.organization_id
         JOIN memberships m ON m.id = r.driver_membership_id JOIN users u ON u.id = m.user_id
@@ -78,14 +89,18 @@ export class ReportsController {
           AND (r.depart_at AT TIME ZONE o.timezone)::date BETWEEN ${r.from}::date AND ${r.to}::date
         GROUP BY u.name, r.driver_membership_id ORDER BY riders DESC, rides DESC LIMIT 10`,
       this.prisma.$queryRaw<object[]>`
-        WITH o AS (SELECT timezone AS tz FROM organizations WHERE id = ${id}::uuid)
-        SELECT COALESCE(d.name, 'No department') AS department, count(*)::int AS trips, count(DISTINCT b.rider_membership_id)::int AS riders
-        FROM bookings b JOIN rides r ON r.id = b.ride_id JOIN memberships m ON m.id = b.rider_membership_id
-        LEFT JOIN departments d ON d.id = m.department_id, o
-        WHERE r.organization_id = ${id}::uuid AND b.status = 'COMPLETED' AND (r.depart_at AT TIME ZONE o.tz)::date BETWEEN ${r.from}::date AND ${r.to}::date
-        GROUP BY 1 ORDER BY trips DESC LIMIT 20`,
+        WITH o AS (SELECT timezone AS tz FROM organizations WHERE id = ${id}::uuid),
+        rr AS (SELECT r.* FROM rides r, o WHERE r.organization_id = ${id}::uuid AND r.status <> 'CANCELLED' AND (r.depart_at AT TIME ZONE o.tz)::date BETWEEN ${r.from}::date AND ${r.to}::date),
+        per AS (
+          SELECT COALESCE(d.name, 'No team') AS department, count(DISTINCT rr.id)::int AS rides, count(DISTINCT rr.driver_membership_id)::int AS drivers,
+            count(g.id)::int AS ratings, avg(g.stars) AS stars
+          FROM rr JOIN memberships m ON m.id = rr.driver_membership_id LEFT JOIN departments d ON d.id = m.department_id
+          LEFT JOIN ratings g ON g.ride_id = rr.id AND g.ratee_membership_id = rr.driver_membership_id
+          GROUP BY 1)
+        SELECT department, rides, drivers, ratings, CASE WHEN ratings >= ${MIN_RATINGS} THEN round(stars::numeric, 1)::float END AS rating
+        FROM per ORDER BY (ratings >= ${MIN_RATINGS}) DESC, stars DESC NULLS LAST, rides DESC LIMIT 20`,
     ]);
-    return { data: { range: r, totals: { ...t, co2SavedKg: Math.round((t.sharedKm ?? 0) * CO2_KG_PER_KM) }, series, drivers, departments } };
+    return { data: { range: r, totals: t, series, drivers, departments } };
   }
 
   @Get('reports/rides.csv')
@@ -133,13 +148,26 @@ export class ReportsController {
     return this.export(auth, org, res, 'employees.csv', ['Name', 'Email', 'Department', 'Status', 'Roles', 'Reliability', 'Driver status', 'Joined'], rows);
   }
 
-  /** The company's own activity log. */
+  /**
+   * The company's own activity log. With memberId: one employee's history, i.e. changes to their membership and driver
+   * profile. Who blocked them (a personal safety choice) is left out of that view.
+   */
   @Get('audit')
   @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
   async audit(@Org() org: OrgContext, @Query(new ZodPipe(auditQuerySchema)) q: z.infer<typeof auditQuerySchema>) {
+    let about: Prisma.AuditLogWhereInput = {};
+    if (q.memberId) {
+      const m = await this.prisma.membership.findFirst({ where: { id: q.memberId, organizationId: org.organizationId }, select: { id: true, driver: { select: { id: true } } } });
+      if (!m) throw new AppError('NOT_FOUND', 'Employee not found.', 404);
+      about = {
+        OR: [{ entityType: 'membership', entityId: m.id }, ...(m.driver ? [{ entityType: 'driver_profile', entityId: m.driver.id }] : [])],
+        action: { not: 'USER_BLOCKED' },
+      };
+    }
     const where: Prisma.AuditLogWhereInput = {
       organizationId: org.organizationId,
-      ...(q.action ? { action: q.action } : {}),
+      ...about,
+      ...(q.action ? { AND: [{ action: q.action }] } : {}),
       ...(q.before ? { id: { lt: BigInt(q.before) } } : {}),
     };
     const rows = await this.prisma.auditLog.findMany({ where, orderBy: { id: 'desc' }, take: q.limit + 1 });

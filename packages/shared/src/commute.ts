@@ -25,8 +25,15 @@ export const commuteDaySchema = z.object({
   toHomeTime: hhmm.nullable().optional(),
   autoBook: z.boolean().default(true),
 });
+/** How far ahead office / WFH / leave days can be planned on the My week calendar. Rides are booked nearer the day. */
+export const COMMUTE_DAYS_AHEAD = 90;
+
 export const commuteUpdateSchema = z.object({ days: z.array(commuteDaySchema).min(1).max(31) });
 export type CommuteUpdate = z.infer<typeof commuteUpdateSchema>;
+
+/** Days to take off the plan again (e.g. a leave cut short): they become "not planned". Today or later only. */
+export const commuteClearSchema = z.object({ dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1).max(COMMUTE_DAYS_AHEAD) });
+export type CommuteClear = z.infer<typeof commuteClearSchema>;
 
 export type LegState =
   | { state: 'BOOKED'; rideId: string; driverName: string; departAt: string }

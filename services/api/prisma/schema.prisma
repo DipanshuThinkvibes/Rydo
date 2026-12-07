@@ -46,17 +46,17 @@ enum PlatformRole {
 }
 
 enum MembershipStatus {
-  PENDING   // signed up, waiting for HR
+  PENDING // signed up, waiting for HR
   ACTIVE
   REJECTED
   SUSPENDED
-  LEFT      // offboarded
+  LEFT // offboarded
 }
 
 /// How a person got their account in a company.
 enum JoinMethod {
-  SELF_SIGNUP   // signed up on their own, then HR approved
-  INVITE_LINK   // used an invite link from HR (no approval step)
+  SELF_SIGNUP // signed up on their own, then HR approved
+  INVITE_LINK // used an invite link from HR (no approval step)
   ADDED_BY_ADMIN // created by the company or RYDO
 }
 
@@ -93,8 +93,8 @@ enum DriverStatus {
 }
 
 enum ApprovalMode {
-  MANUAL      // driver approves each request
-  AUTO_TEAM   // auto-accept verified colleagues from own department
+  MANUAL // driver approves each request
+  AUTO_TEAM // auto-accept verified colleagues from own department
 }
 
 enum VehicleType {
@@ -106,9 +106,9 @@ enum DocumentKind {
   DRIVING_LICENSE
   VEHICLE_RC
   INSURANCE
-  VEHICLE_PHOTO_FRONT   // number plate readable
-  VEHICLE_PHOTO_SIDE    // the whole vehicle
-  VEHICLE_PHOTO_INSIDE  // seats visible
+  VEHICLE_PHOTO_FRONT // number plate readable
+  VEHICLE_PHOTO_SIDE // the whole vehicle
+  VEHICLE_PHOTO_INSIDE // seats visible
 }
 
 /// The vehicle check comes first: RYDO checks the vehicle and its papers, and only then is the driver sent to HR.
@@ -120,9 +120,9 @@ enum VehicleCheckStatus {
 }
 
 enum DriverApplicationStatus {
-  DRAFT        // still filling it in
-  NEEDS_FIXES  // the vehicle check found problems the driver must fix
-  WITH_HR      // vehicle verified, waiting for the company HR to approve
+  DRAFT // still filling it in
+  NEEDS_FIXES // the vehicle check found problems the driver must fix
+  WITH_HR // vehicle verified, waiting for the company HR to approve
 }
 
 enum DocumentStatus {
@@ -138,7 +138,7 @@ enum RideDirection {
 }
 
 enum RideStatus {
-  SCHEDULED    // published, seats open
+  SCHEDULED // published, seats open
   FULL
   IN_PROGRESS
   COMPLETED
@@ -206,7 +206,7 @@ enum SosStatus {
 }
 
 enum IssueCategory {
-  IDENTITY_MISMATCH   // the person or vehicle did not match what the app showed
+  IDENTITY_MISMATCH // the person or vehicle did not match what the app showed
   UNSAFE_DRIVING
   HARASSMENT
   LATE_OR_NO_SHOW
@@ -225,40 +225,46 @@ enum IssueStatus {
 // ───────────────────────── Platform & tenancy ─────────────────────────
 
 model Organization {
-  id           String    @id @default(uuid()) @db.Uuid
+  id           String       @id @default(uuid()) @db.Uuid
   name         String
-  slug         String    @unique
-  emailDomains String[]  @map("email_domains")      // e.g. {acmetech.com}; sign-up must match one
-  logoKey      String?   @map("logo_key")            // object-storage key
-  status       OrgStatus @default(PENDING)
-  timezone     String    @default("Asia/Kolkata")
+  slug         String       @unique
+  emailDomains String[]     @map("email_domains") // e.g. {acmetech.com}; sign-up must match one
+  logoKey      String?      @map("logo_key") // object-storage key
+  status       OrgStatus    @default(PENDING)
+  timezone     String       @default("Asia/Kolkata")
   // Ride rules, editable by Org Admin on web. Defaults live in code; see 01-data-model.md
-  settings     Json      @default("{}")
+  settings     Json         @default("{}")
   // Set by RYDO (platform owner), never by the client: modules and feature switches. Defaults in @rydo/shared.
-  features     Json      @default("{}")
-  maxEmployees Int?      @map("max_employees")       // seat limit from the client's plan; null = no limit
-  contactName  String?   @map("contact_name")
-  contactEmail String?   @map("contact_email")
-  contactPhone String?   @map("contact_phone")
-  notes        String?                                // internal RYDO notes, never shown to the client
+  features     Json         @default("{}")
+  maxEmployees Int?         @map("max_employees") // seat limit from the client's plan; null = no limit
+  contactName  String?      @map("contact_name")
+  contactEmail String?      @map("contact_email")
+  contactPhone String?      @map("contact_phone")
+  notes        String? // internal RYDO notes, never shown to the client
   // Legal details from onboarding: registered name, CIN, year, PAN, GSTIN, owner, address. Seen by RYDO staff.
-  details      Json      @default("{}")
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  details      Json         @default("{}")
+  // Plan and billing, set by RYDO. seatPrice is whole rupees per active seat per month.
+  planName     String?      @map("plan_name")
+  seatPrice    Int?         @map("seat_price")
+  billingCycle BillingCycle @default(MONTHLY) @map("billing_cycle")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
-  offices     Office[]
-  departments Department[]
-  memberships Membership[]
-  licenses    License[]
+  offices       Office[]
+  departments   Department[]
+  memberships   Membership[]
+  licenses      License[]
   supportGrants SupportGrant[]
+  companyIssues CompanyIssue[]
+  invoices      Invoice[]
 
   @@map("organizations")
 }
 
 enum LicenseProduct {
-  SHARE       // RYDO Share: carpool between colleagues
-  ENTERPRISE  // RYDO Enterprise: company cabs and shuttles
-  CAMPUS      // RYDO Campus: school and college buses
+  SHARE // RYDO Share: carpool between colleagues
+  ENTERPRISE // RYDO Enterprise: company cabs and shuttles
+  CAMPUS // RYDO Campus: school and college buses
 }
 
 enum LicenseStatus {
@@ -278,6 +284,8 @@ model License {
   expiresAt      DateTime?      @map("expires_at") @db.Timestamptz
   notes          String?
   statusReason   String?        @map("status_reason")
+  // Last end-date reminder sent (days before: 30, 7 or 1). Cleared when the end date changes.
+  remindedDays   Int?           @map("reminded_days")
   issuedById     String?        @map("issued_by_id") @db.Uuid
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz
@@ -290,13 +298,13 @@ model License {
 }
 
 model Office {
-  id             String                                @id @default(uuid()) @db.Uuid
-  organizationId String                                @map("organization_id") @db.Uuid
+  id             String                               @id @default(uuid()) @db.Uuid
+  organizationId String                               @map("organization_id") @db.Uuid
   name           String
   address        String
   location       Unsupported("geography(Point,4326)")
-  isDefault      Boolean                               @default(false) @map("is_default")
-  createdAt      DateTime                              @default(now()) @map("created_at") @db.Timestamptz
+  isDefault      Boolean                              @default(false) @map("is_default")
+  createdAt      DateTime                             @default(now()) @map("created_at") @db.Timestamptz
 
   organization Organization @relation(fields: [organizationId], references: [id])
 
@@ -321,26 +329,28 @@ model Department {
 // ───────────────────────── Identity & access ─────────────────────────
 
 model User {
-  id           String     @id @default(uuid()) @db.Uuid
-  email        String     @unique @db.Citext
-  name         String
-  phone        String?                                // never shown to other users; masked calls only
-  photoKey     String?    @map("photo_key")
+  id                String     @id @default(uuid()) @db.Uuid
+  email             String     @unique @db.Citext
+  name              String
+  phone             String? // never shown to other users; masked calls only
+  photoKey          String?    @map("photo_key")
   /// Set when the person proved they own this email (email code or Google). Null = not verified yet.
-  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz
+  emailVerifiedAt   DateTime?  @map("email_verified_at") @db.Timestamptz
   // { emailUpdates, pushUpdates }: both default to on. Safety and account alerts ignore these.
-  notificationPrefs Json @default("{}") @map("notification_prefs")
-  gender       Gender     @default(UNDISCLOSED)       // used only for women-only rides
+  notificationPrefs Json       @default("{}") @map("notification_prefs")
+  gender            Gender     @default(UNDISCLOSED) // used only for women-only rides
   // Private extras from Edit profile: never shown to other employees.
-  dateOfBirth   DateTime? @map("date_of_birth") @db.Date
-  bloodGroup    String?   @map("blood_group")
-  homeAddress   String?   @map("home_address")
-  altPhone      String?   @map("alt_phone")
-  personalEmail String?   @map("personal_email")
-  passwordHash String?    @map("password_hash")       // null = OTP-only sign-in (decision pending)
-  status       UserStatus @default(ACTIVE)
-  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  dateOfBirth       DateTime?  @map("date_of_birth") @db.Date
+  bloodGroup        String?    @map("blood_group")
+  homeAddress       String?    @map("home_address")
+  altPhone          String?    @map("alt_phone")
+  // A rider's comfort wishes { quiet, musicOk, ac, noSmoking }; matched against the driver's ride rules.
+  ridePreferences   Json       @default("{}") @map("ride_preferences")
+  personalEmail     String?    @map("personal_email")
+  passwordHash      String?    @map("password_hash") // null = OTP-only sign-in (decision pending)
+  status            UserStatus @default(ACTIVE)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
   platformRoles     PlatformAdmin[]
   memberships       Membership[]
@@ -408,26 +418,32 @@ model DeviceToken {
 
 // One user × one organization. All org-level data hangs off membership, not user.
 model Membership {
-  id               String           @id @default(uuid()) @db.Uuid
-  organizationId   String           @map("organization_id") @db.Uuid
-  userId           String           @map("user_id") @db.Uuid
-  departmentId     String?          @map("department_id") @db.Uuid
-  employeeCode     String?          @map("employee_code")
-  status           MembershipStatus @default(PENDING)
-  joinedVia        JoinMethod       @default(SELF_SIGNUP) @map("joined_via")
-  inviteId         String?          @map("invite_id") @db.Uuid
-  decidedById      String?          @map("decided_by_id") @db.Uuid   // HR admin membership
-  decidedAt        DateTime?        @map("decided_at") @db.Timestamptz
+  id                   String           @id @default(uuid()) @db.Uuid
+  organizationId       String           @map("organization_id") @db.Uuid
+  userId               String           @map("user_id") @db.Uuid
+  departmentId         String?          @map("department_id") @db.Uuid
+  employeeCode         String?          @map("employee_code")
+  status               MembershipStatus @default(PENDING)
+  joinedVia            JoinMethod       @default(SELF_SIGNUP) @map("joined_via")
+  inviteId             String?          @map("invite_id") @db.Uuid
+  decidedById          String?          @map("decided_by_id") @db.Uuid // HR admin membership
+  decidedAt            DateTime?        @map("decided_at") @db.Timestamptz
   // Set when RYDO blocks this person in this company; only RYDO can lift it (the company admin cannot reactivate).
-  platformBlockedAt   DateTime? @map("platform_blocked_at") @db.Timestamptz
-  platformBlockReason String?   @map("platform_block_reason")
-  platformBlockedUntil DateTime? @map("platform_blocked_until") @db.Timestamptz // null = until RYDO lifts it
-  platformBlockedById String?   @map("platform_blocked_by_id") @db.Uuid
-  reliabilityScore Decimal          @default(100) @map("reliability_score") @db.Decimal(5, 2)
+  platformBlockedAt    DateTime?        @map("platform_blocked_at") @db.Timestamptz
+  platformBlockReason  String?          @map("platform_block_reason")
+  platformBlockedUntil DateTime?        @map("platform_blocked_until") @db.Timestamptz // null = until RYDO lifts it
+  platformBlockedById  String?          @map("platform_blocked_by_id") @db.Uuid
+  // HR or the Org admin can pause one feature for a while. pausedAt set = paused; until null = until they lift it.
+  offerPausedAt        DateTime?        @map("offer_paused_at") @db.Timestamptz
+  offerPausedUntil     DateTime?        @map("offer_paused_until") @db.Timestamptz
+  bookPausedAt         DateTime?        @map("book_paused_at") @db.Timestamptz
+  bookPausedUntil      DateTime?        @map("book_paused_until") @db.Timestamptz
+  pauseReason          String?          @map("pause_reason")
+  reliabilityScore     Decimal          @default(100) @map("reliability_score") @db.Decimal(5, 2)
   // Rider preferences: { womenOnly, ac, quiet, noSmoking, autoRematch, autoBookCommute, usualToOffice, usualToHome }
-  preferences      Json             @default("{}")
-  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  preferences          Json             @default("{}")
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
   organization Organization     @relation(fields: [organizationId], references: [id])
   user         User             @relation(fields: [userId], references: [id])
@@ -486,8 +502,8 @@ model EmergencyContact {
 
 model UserBlock {
   organizationId String   @map("organization_id") @db.Uuid
-  blockerId      String   @map("blocker_id") @db.Uuid   // membership
-  blockedId      String   @map("blocked_id") @db.Uuid   // membership
+  blockerId      String   @map("blocker_id") @db.Uuid // membership
+  blockedId      String   @map("blocked_id") @db.Uuid // membership
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@id([blockerId, blockedId])
@@ -498,24 +514,24 @@ model UserBlock {
 // ───────────────────────── Drivers & verification ─────────────────────────
 
 model DriverProfile {
-  id           String       @id @default(uuid()) @db.Uuid
-  membershipId String       @unique @map("membership_id") @db.Uuid
-  status       DriverStatus @default(PENDING)
-  approvalMode ApprovalMode @default(MANUAL) @map("approval_mode")
+  id                   String                  @id @default(uuid()) @db.Uuid
+  membershipId         String                  @unique @map("membership_id") @db.Uuid
+  status               DriverStatus            @default(PENDING)
+  approvalMode         ApprovalMode            @default(MANUAL) @map("approval_mode")
   // Driver ride preferences: { ac, noSmoking, quiet, musicOk, womenRidersOnly }
-  preferences  Json         @default("{}")
-  verifiedById String?      @map("verified_by_id") @db.Uuid
-  verifiedAt   DateTime?    @map("verified_at") @db.Timestamptz
+  preferences          Json                    @default("{}")
+  verifiedById         String?                 @map("verified_by_id") @db.Uuid
+  verifiedAt           DateTime?               @map("verified_at") @db.Timestamptz
   // Application: details first, then the vehicle check, then HR.
-  applicationStatus DriverApplicationStatus @default(DRAFT) @map("application_status")
-  submittedAt       DateTime?               @map("submitted_at") @db.Timestamptz
-  dateOfBirth       DateTime?               @map("date_of_birth") @db.Date
-  licenseClass      String?                 @map("license_class")
-  drivingSince      Int?                    @map("driving_since")
-  declaredAt        DateTime?               @map("declared_at") @db.Timestamptz
-  guidelinesAcceptedAt DateTime?            @map("guidelines_accepted_at") @db.Timestamptz
-  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  applicationStatus    DriverApplicationStatus @default(DRAFT) @map("application_status")
+  submittedAt          DateTime?               @map("submitted_at") @db.Timestamptz
+  dateOfBirth          DateTime?               @map("date_of_birth") @db.Date
+  licenseClass         String?                 @map("license_class")
+  drivingSince         Int?                    @map("driving_since")
+  declaredAt           DateTime?               @map("declared_at") @db.Timestamptz
+  guidelinesAcceptedAt DateTime?               @map("guidelines_accepted_at") @db.Timestamptz
+  createdAt            DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime                @updatedAt @map("updated_at") @db.Timestamptz
 
   membership Membership @relation(fields: [membershipId], references: [id])
   vehicles   Vehicle[]
@@ -525,26 +541,26 @@ model DriverProfile {
 }
 
 model Vehicle {
-  id              String      @id @default(uuid()) @db.Uuid
-  organizationId  String      @map("organization_id") @db.Uuid
-  driverProfileId String      @map("driver_profile_id") @db.Uuid
+  id              String             @id @default(uuid()) @db.Uuid
+  organizationId  String             @map("organization_id") @db.Uuid
+  driverProfileId String             @map("driver_profile_id") @db.Uuid
   type            VehicleType
-  carType         CarType?    @map("car_type")          // Hatchback / Sedan / SUV (cars only)
+  carType         CarType?           @map("car_type") // Hatchback / Sedan / SUV (cars only)
   make            String
   model           String
   color           String
-  plateNumber     String      @map("plate_number")
-  seatCapacity    Int         @map("seat_capacity")      // passenger seats only; CHECK 1..6
-  hasAc           Boolean     @default(true) @map("has_ac")
-  isDefault       Boolean     @default(false) @map("is_default")
-  active          Boolean     @default(true)
-  manufactureYear Int?        @map("manufacture_year")
-  fuelType        String?     @map("fuel_type")
+  plateNumber     String             @map("plate_number")
+  seatCapacity    Int                @map("seat_capacity") // passenger seats only; CHECK 1..6
+  hasAc           Boolean            @default(true) @map("has_ac")
+  isDefault       Boolean            @default(false) @map("is_default")
+  active          Boolean            @default(true)
+  manufactureYear Int?               @map("manufacture_year")
+  fuelType        String?            @map("fuel_type")
   // The vehicle check: what was looked at, and the result. A vehicle must be VERIFIED before its driver goes to HR.
   checkStatus     VehicleCheckStatus @default(PENDING) @map("check_status")
-  checkedAt       DateTime?   @map("checked_at") @db.Timestamptz
-  checkResults    Json?       @map("check_results")
-  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  checkedAt       DateTime?          @map("checked_at") @db.Timestamptz
+  checkResults    Json?              @map("check_results")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
 
   driver    DriverProfile @relation(fields: [driverProfileId], references: [id])
   documents Document[]
@@ -558,11 +574,11 @@ model Document {
   id              String         @id @default(uuid()) @db.Uuid
   organizationId  String         @map("organization_id") @db.Uuid
   driverProfileId String         @map("driver_profile_id") @db.Uuid
-  vehicleId       String?        @map("vehicle_id") @db.Uuid   // set for VEHICLE_RC
+  vehicleId       String?        @map("vehicle_id") @db.Uuid // set for VEHICLE_RC
   kind            DocumentKind
-  storageKey      String         @map("storage_key")           // private bucket; served via short-lived signed URL
-  backStorageKey  String?        @map("back_storage_key")      // the back side of a licence or smart-card RC
-  number          String?                                       // license / RC number as typed
+  storageKey      String         @map("storage_key") // private bucket; served via short-lived signed URL
+  backStorageKey  String?        @map("back_storage_key") // the back side of a licence or smart-card RC
+  number          String? // license / RC number as typed
   expiresAt       DateTime?      @map("expires_at") @db.Date
   status          DocumentStatus @default(PENDING)
   reviewedById    String?        @map("reviewed_by_id") @db.Uuid
@@ -582,24 +598,24 @@ model Document {
 
 // What the driver publishes once ("every weekday 8:30, return 6:30"). Generates one Ride per date.
 model RidePlan {
-  id                 String                                     @id @default(uuid()) @db.Uuid
-  organizationId     String                                     @map("organization_id") @db.Uuid
-  driverMembershipId String                                     @map("driver_membership_id") @db.Uuid
-  vehicleId          String                                     @map("vehicle_id") @db.Uuid
-  originLabel        String                                     @map("origin_label")
+  id                 String                               @id @default(uuid()) @db.Uuid
+  organizationId     String                               @map("organization_id") @db.Uuid
+  driverMembershipId String                               @map("driver_membership_id") @db.Uuid
+  vehicleId          String                               @map("vehicle_id") @db.Uuid
+  originLabel        String                               @map("origin_label")
   origin             Unsupported("geography(Point,4326)")
-  destinationLabel   String                                     @map("destination_label")
+  destinationLabel   String                               @map("destination_label")
   destination        Unsupported("geography(Point,4326)")
-  departTime         DateTime                                   @map("depart_time") @db.Time
-  returnTime         DateTime?                                  @map("return_time") @db.Time
-  daysOfWeek         Int[]                                      @map("days_of_week")   // 1=Mon … 7=Sun; empty = one-off
-  oneOffDate         DateTime?                                  @map("one_off_date") @db.Date
+  departTime         DateTime                             @map("depart_time") @db.Time
+  returnTime         DateTime?                            @map("return_time") @db.Time
+  daysOfWeek         Int[]                                @map("days_of_week") // 1=Mon … 7=Sun; empty = one-off
+  oneOffDate         DateTime?                            @map("one_off_date") @db.Date
   seats              Int
-  womenOnly          Boolean                                    @default(false) @map("women_only")
+  womenOnly          Boolean                              @default(false) @map("women_only")
   notes              String?
-  active             Boolean                                    @default(true)
-  createdAt          DateTime                                   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt          DateTime                                   @updatedAt @map("updated_at") @db.Timestamptz
+  active             Boolean                              @default(true)
+  createdAt          DateTime                             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime                             @updatedAt @map("updated_at") @db.Timestamptz
 
   rides Ride[]
 
@@ -619,12 +635,12 @@ model Ride {
   origin             Unsupported("geography(Point,4326)")
   destinationLabel   String                                     @map("destination_label")
   destination        Unsupported("geography(Point,4326)")
-  routeLine          Unsupported("geography(LineString,4326)")? @map("route_line")     // from Google Directions
+  routeLine          Unsupported("geography(LineString,4326)")? @map("route_line") // from Google Directions
   distanceMeters     Int?                                       @map("distance_meters")
   durationSeconds    Int?                                       @map("duration_seconds")
   departAt           DateTime                                   @map("depart_at") @db.Timestamptz
   seatsTotal         Int                                        @map("seats_total")
-  seatsBooked        Int                                        @default(0) @map("seats_booked")   // CHECK seats_booked <= seats_total
+  seatsBooked        Int                                        @default(0) @map("seats_booked") // CHECK seats_booked <= seats_total
   womenOnly          Boolean                                    @default(false) @map("women_only")
   status             RideStatus                                 @default(SCHEDULED)
   startedAt          DateTime?                                  @map("started_at") @db.Timestamptz
@@ -652,15 +668,15 @@ model Ride {
 }
 
 model RideStop {
-  id         String                               @id @default(uuid()) @db.Uuid
-  rideId     String                               @map("ride_id") @db.Uuid
-  seq        Int
-  type       StopType
-  bookingId  String?                              @map("booking_id") @db.Uuid
-  label      String
-  location   Unsupported("geography(Point,4326)")
-  plannedAt  DateTime?                            @map("planned_at") @db.Timestamptz
-  arrivedAt  DateTime?                            @map("arrived_at") @db.Timestamptz
+  id        String                               @id @default(uuid()) @db.Uuid
+  rideId    String                               @map("ride_id") @db.Uuid
+  seq       Int
+  type      StopType
+  bookingId String?                              @map("booking_id") @db.Uuid
+  label     String
+  location  Unsupported("geography(Point,4326)")
+  plannedAt DateTime?                            @map("planned_at") @db.Timestamptz
+  arrivedAt DateTime?                            @map("arrived_at") @db.Timestamptz
 
   ride Ride @relation(fields: [rideId], references: [id])
 
@@ -678,7 +694,7 @@ model RideRequest {
   pickup            Unsupported("geography(Point,4326)")
   dropLabel         String                               @map("drop_label")
   drop              Unsupported("geography(Point,4326)")
-  matchScore        Int?                                 @map("match_score")       // 0-100 at request time
+  matchScore        Int?                                 @map("match_score") // 0-100 at request time
   matchReasons      Json?                                @map("match_reasons")
   autoRematch       Boolean                              @default(true) @map("auto_rematch")
   status            RequestStatus                        @default(PENDING)
@@ -706,11 +722,11 @@ model Booking {
   pickup            Unsupported("geography(Point,4326)")
   dropLabel         String                               @map("drop_label")
   drop              Unsupported("geography(Point,4326)")
-  pin               String                               @db.Char(4)                       // shown only to this rider
+  pin               String                               @db.Char(4) // shown only to this rider
   status            BookingStatus                        @default(CONFIRMED)
   boardedAt         DateTime?                            @map("boarded_at") @db.Timestamptz
   cancelledAt       DateTime?                            @map("cancelled_at") @db.Timestamptz
-  lateCancel        Boolean                              @default(false) @map("late_cancel")   // inside the free-cancel window
+  lateCancel        Boolean                              @default(false) @map("late_cancel") // inside the free-cancel window
   costShareEst      Decimal?                             @map("cost_share_est") @db.Decimal(10, 2) // estimate only in Release 1
   createdAt         DateTime                             @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime                             @updatedAt @map("updated_at") @db.Timestamptz
@@ -738,16 +754,67 @@ model WaitlistEntry {
   @@map("waitlist_entries")
 }
 
+// "Tell me about new rides on my route": standing alert on chosen weekdays. Checked when rides are published and nightly.
+model RideAlert {
+  id                String    @id @default(uuid()) @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  riderMembershipId String    @map("rider_membership_id") @db.Uuid
+  // { pickup:{lat,lng,label}, drop:{...}, daysOfWeek:[1..7], fromTime, toTime, vehicleType?, womenOnly }
+  criteria          Json
+  active            Boolean   @default(true)
+  // Rides already told about (newest last, capped), so one ride is never announced twice.
+  notifiedRideIds   String[]  @default([]) @map("notified_ride_ids") @db.Uuid
+  lastNotifiedAt    DateTime? @map("last_notified_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([organizationId, active])
+  @@index([riderMembershipId])
+  @@map("ride_alerts")
+}
+
+enum RegularRideStatus {
+  PENDING
+  ACTIVE
+  DECLINED
+  STOPPED
+}
+
+// A rider who rides one leg of a driver's posted ride every day it runs. The driver says yes once; RYDO then books
+// the rider a seat on each upcoming ride of that leg (skipping the rider's leave days and full rides).
+model RegularRide {
+  id                 String            @id @default(uuid()) @db.Uuid
+  organizationId     String            @map("organization_id") @db.Uuid
+  ridePlanId         String            @map("ride_plan_id") @db.Uuid
+  riderMembershipId  String            @map("rider_membership_id") @db.Uuid
+  driverMembershipId String            @map("driver_membership_id") @db.Uuid
+  leg                String // OUT (leave time) or RETURN
+  pickupLabel        String            @map("pickup_label")
+  pickupLat          Float             @map("pickup_lat")
+  pickupLng          Float             @map("pickup_lng")
+  dropLabel          String            @map("drop_label")
+  dropLat            Float             @map("drop_lat")
+  dropLng            Float             @map("drop_lng")
+  status             RegularRideStatus @default(PENDING)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  decidedAt          DateTime?         @map("decided_at") @db.Timestamptz
+  stoppedAt          DateTime?         @map("stopped_at") @db.Timestamptz
+
+  @@index([ridePlanId, status])
+  @@index([riderMembershipId, status])
+  @@index([driverMembershipId, status])
+  @@map("regular_rides")
+}
+
 model Rating {
-  id               String   @id @default(uuid()) @db.Uuid
-  organizationId   String   @map("organization_id") @db.Uuid
-  rideId           String   @map("ride_id") @db.Uuid
-  raterMembershipId String  @map("rater_membership_id") @db.Uuid
-  rateeMembershipId String  @map("ratee_membership_id") @db.Uuid
-  stars            Int                                   // CHECK 1..5
-  tags             String[]
-  comment          String?  @db.VarChar(280)
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id                String   @id @default(uuid()) @db.Uuid
+  organizationId    String   @map("organization_id") @db.Uuid
+  rideId            String   @map("ride_id") @db.Uuid
+  raterMembershipId String   @map("rater_membership_id") @db.Uuid
+  rateeMembershipId String   @map("ratee_membership_id") @db.Uuid
+  stars             Int // CHECK 1..5
+  tags              String[]
+  comment           String?  @db.VarChar(280)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   ride Ride @relation(fields: [rideId], references: [id])
 
@@ -839,7 +906,7 @@ model Notification {
   id             String              @id @default(uuid()) @db.Uuid
   userId         String              @map("user_id") @db.Uuid
   organizationId String?             @map("organization_id") @db.Uuid
-  type           String                                       // e.g. REQUEST_RECEIVED, REQUEST_ACCEPTED, SOS_RAISED
+  type           String // e.g. REQUEST_RECEIVED, REQUEST_ACCEPTED, SOS_RAISED
   title          String
   body           String
   data           Json?
@@ -872,29 +939,135 @@ model SosEvent {
 }
 
 model IssueReport {
-  id                    String        @id @default(uuid()) @db.Uuid
-  organizationId        String        @map("organization_id") @db.Uuid
-  reporterMembershipId  String        @map("reporter_membership_id") @db.Uuid
-  rideId                String?       @map("ride_id") @db.Uuid
-  againstMembershipId   String?       @map("against_membership_id") @db.Uuid
-  category              IssueCategory
-  description           String
-  status                IssueStatus   @default(OPEN)
-  assignedToId          String?       @map("assigned_to_id") @db.Uuid
-  resolution            String?
-  resolvedAt            DateTime?     @map("resolved_at") @db.Timestamptz
-  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt             DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  id                   String        @id @default(uuid()) @db.Uuid
+  organizationId       String        @map("organization_id") @db.Uuid
+  reporterMembershipId String        @map("reporter_membership_id") @db.Uuid
+  rideId               String?       @map("ride_id") @db.Uuid
+  againstMembershipId  String?       @map("against_membership_id") @db.Uuid
+  category             IssueCategory
+  description          String
+  status               IssueStatus   @default(OPEN)
+  assignedToId         String?       @map("assigned_to_id") @db.Uuid
+  resolution           String?
+  resolvedAt           DateTime?     @map("resolved_at") @db.Timestamptz
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([organizationId, status])
   @@map("issue_reports")
 }
 
+enum CompanyIssueType {
+  LICENCE
+  EMPLOYEE_LIMIT
+  SIGN_IN
+  COMPANY_DETAILS
+  APP_PROBLEM
+  OTHER
+}
+
+/// An org admin asks RYDO for help with the company's account (licence, employee limit, sign-in, details).
+/// Ride and safety issues stay with the company (IssueReport); RYDO's Super Admin works these.
+model CompanyIssue {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  raisedById     String           @map("raised_by_id") @db.Uuid // the org admin's user
+  type           CompanyIssueType
+  description    String
+  status         IssueStatus      @default(OPEN)
+  priority       IssuePriority    @default(NORMAL)
+  firstAnswerAt  DateTime?        @map("first_answer_at") @db.Timestamptz // RYDO's first reply or action
+  ownerId        String?          @map("owner_id") @db.Uuid // the RYDO person working it
+  resolution     String?
+  resolvedAt     DateTime?        @map("resolved_at") @db.Timestamptz
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization        @relation(fields: [organizationId], references: [id])
+  replies      CompanyIssueReply[]
+
+  @@index([status, createdAt])
+  @@index([organizationId, createdAt])
+  @@map("company_issues")
+}
+
+enum IssuePriority {
+  HIGH
+  NORMAL
+  LOW
+}
+
+/// The conversation on a company issue, between RYDO and the company's org admins.
+model CompanyIssueReply {
+  id        String   @id @default(uuid()) @db.Uuid
+  issueId   String   @map("issue_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  fromRydo  Boolean  @map("from_rydo")
+  body      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  issue CompanyIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  @@index([issueId, createdAt])
+  @@map("company_issue_replies")
+}
+
+enum BillingCycle {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum InvoiceStatus {
+  SENT
+  PAID
+  CANCELLED
+}
+
+/// A bill RYDO sends a client. "Overdue" is computed: SENT and past dueAt.
+model Invoice {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  number         String        @unique // RYDO-2026-0001
+  periodStart    DateTime      @map("period_start") @db.Date
+  periodEnd      DateTime      @map("period_end") @db.Date
+  seats          Int
+  seatPrice      Int           @map("seat_price")
+  amount         Int // whole rupees
+  dueAt          DateTime      @map("due_at") @db.Date
+  status         InvoiceStatus @default(SENT)
+  paidAt         DateTime?     @map("paid_at") @db.Timestamptz
+  notes          String?
+  createdById    String?       @map("created_by_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([status, dueAt])
+  @@map("invoices")
+}
+
+/// A message RYDO sent to the org admins of all or some clients.
+model Broadcast {
+  id        String   @id @default(uuid()) @db.Uuid
+  subject   String
+  body      String
+  audience  String // ALL or SELECTED
+  orgIds    String[] @map("org_ids") @db.Uuid
+  sentTo    Int      @map("sent_to") // emails sent
+  sentById  String?  @map("sent_by_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([createdAt])
+  @@map("broadcasts")
+}
+
 model AuditLog {
   id             BigInt   @id @default(autoincrement())
-  organizationId String?  @map("organization_id") @db.Uuid    // null = platform action
+  organizationId String?  @map("organization_id") @db.Uuid // null = platform action
   actorUserId    String?  @map("actor_user_id") @db.Uuid
-  action         String                                         // e.g. MEMBERSHIP_APPROVED, DRIVER_VERIFIED, SOS_RESOLVED
+  action         String // e.g. MEMBERSHIP_APPROVED, DRIVER_VERIFIED, SOS_RESOLVED
   entityType     String   @map("entity_type")
   entityId       String   @map("entity_id")
   before         Json?
@@ -907,7 +1080,6 @@ model AuditLog {
   @@index([entityType, entityId])
   @@map("audit_logs")
 }
-
 
 /// Time-boxed, read-only access for RYDO support to one client's admin screens. Every grant is audited.
 model SupportGrant {
@@ -956,11 +1128,11 @@ enum CarType {
 }
 
 enum FeedbackCategory {
-  USABILITY      // app usability and interface
-  MATCHING       // ride matching and suggestion accuracy
-  COMMUNICATION  // chat and notifications
-  COST_SHARING   // cost-sharing information (no payments yet)
-  GENERAL        // general comments / feature suggestions
+  USABILITY // app usability and interface
+  MATCHING // ride matching and suggestion accuracy
+  COMMUNICATION // chat and notifications
+  COST_SHARING // cost-sharing information (no payments yet)
+  GENERAL // general comments / feature suggestions
 }
 
 enum FeedbackStatus {
@@ -981,7 +1153,7 @@ model Feedback {
   organizationId String           @map("organization_id") @db.Uuid
   membershipId   String           @map("membership_id") @db.Uuid
   category       FeedbackCategory
-  rating         Int?                                   // optional 1..5 satisfaction
+  rating         Int? // optional 1..5 satisfaction
   comment        String           @db.VarChar(1000)
   status         FeedbackStatus   @default(NEW)
   adminNote      String?          @map("admin_note")
@@ -1005,7 +1177,7 @@ model Survey {
   status                SurveyStatus @default(DRAFT)
   publishedAt           DateTime?    @map("published_at") @db.Timestamptz
   closesAt              DateTime?    @map("closes_at") @db.Timestamptz
-  audienceSize          Int          @default(0) @map("audience_size")   // people notified at publish; response rate = responses / this
+  audienceSize          Int          @default(0) @map("audience_size") // people notified at publish; response rate = responses / this
   createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt             DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -1031,35 +1203,35 @@ model SurveyResponse {
 enum InquiryStatus {
   NEW
   CONTACTED
-  COMPLETED      // talks done: the onboarding form link was emailed
-  FORM_RECEIVED  // the company (or RYDO staff) filled the onboarding form
+  COMPLETED // talks done: the onboarding form link was emailed
+  FORM_RECEIVED // the company (or RYDO staff) filled the onboarding form
   ONBOARDED
   CLOSED
 }
 
 /// A company asking RYDO to be set up, from the public Contact us form. Read and worked by RYDO staff only.
 model OnboardingInquiry {
-  id          String        @id @default(uuid()) @db.Uuid
-  companyName String        @map("company_name")
-  contactName String        @map("contact_name")
-  contactDesignation String? @map("contact_designation")
-  workEmail   String        @map("work_email") @db.Citext
-  phone       String?
-  companySize String        @map("company_size")
-  city        String?
-  message     String?       @db.VarChar(1500)
-  status      InquiryStatus @default(NEW)
-  notes       String?
-  handledById String?       @map("handled_by_id") @db.Uuid
+  id                  String        @id @default(uuid()) @db.Uuid
+  companyName         String        @map("company_name")
+  contactName         String        @map("contact_name")
+  contactDesignation  String?       @map("contact_designation")
+  workEmail           String        @map("work_email") @db.Citext
+  phone               String?
+  companySize         String        @map("company_size")
+  city                String?
+  message             String?       @db.VarChar(1500)
+  status              InquiryStatus @default(NEW)
+  notes               String?
+  handledById         String?       @map("handled_by_id") @db.Uuid
   /// The onboarding form: only the hash of the emailed link is kept; the answers once submitted; the client made from it.
-  onboardingTokenHash String?   @unique @map("onboarding_token_hash")
-  onboardingExpiresAt DateTime? @map("onboarding_expires_at") @db.Timestamptz
-  onboardingSentAt    DateTime? @map("onboarding_sent_at") @db.Timestamptz
+  onboardingTokenHash String?       @unique @map("onboarding_token_hash")
+  onboardingExpiresAt DateTime?     @map("onboarding_expires_at") @db.Timestamptz
+  onboardingSentAt    DateTime?     @map("onboarding_sent_at") @db.Timestamptz
   onboarding          Json?
-  onboardingAt        DateTime? @map("onboarding_at") @db.Timestamptz
-  organizationId      String?   @map("organization_id") @db.Uuid
-  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  onboardingAt        DateTime?     @map("onboarding_at") @db.Timestamptz
+  organizationId      String?       @map("organization_id") @db.Uuid
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([status, createdAt])
   @@index([workEmail, createdAt])
@@ -1068,26 +1240,27 @@ model OnboardingInquiry {
 
 /// What a new employee told us when they signed up, shown to their company's HR when they decide.
 /// Only the last 4 digits of the Aadhaar number are kept; the full number is never sent to the server.
+/// People added from an import file have only what HR put in the file, so most fields may be empty.
 model EmployeeRegistration {
-  id            String   @id @default(uuid()) @db.Uuid
-  organizationId String  @map("organization_id") @db.Uuid
-  membershipId  String   @unique @map("membership_id") @db.Uuid
-  userId        String   @map("user_id") @db.Uuid
-  fullName      String   @map("full_name")
-  phone         String
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  membershipId   String    @unique @map("membership_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  fullName       String    @map("full_name")
+  phone          String?
   /// Which ID proof the person used: AADHAAR, PAN, PASSPORT, DRIVING_LICENCE or VOTER_ID.
-  idType        String   @default("AADHAAR") @map("id_type")
+  idType         String?   @default("AADHAAR") @map("id_type")
   /// Last 4 characters of that ID's number. The full number is never sent or kept.
-  idLast4       String   @map("id_last4") @db.VarChar(4)
-  employeeId    String   @map("employee_id")
-  designation   String
-  department    String
-  office        String
-  managerName   String   @map("manager_name")
-  managerEmail  String   @map("manager_email") @db.Citext
-  notifiedAt    DateTime? @map("notified_at") @db.Timestamptz
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  idLast4        String?   @map("id_last4") @db.VarChar(4)
+  employeeId     String?   @map("employee_id")
+  designation    String?
+  department     String?
+  office         String?
+  managerName    String?   @map("manager_name")
+  managerEmail   String?   @map("manager_email") @db.Citext
+  notifiedAt     DateTime? @map("notified_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([organizationId])
   @@map("employee_registrations")
@@ -1095,15 +1268,15 @@ model EmployeeRegistration {
 
 /// A link HR shares so employees can create their own account without waiting for approval. Only the hash of the secret is kept. Ends after 24 hours.
 model OrgInvite {
-  id                  String    @id @default(uuid()) @db.Uuid
-  organizationId      String    @map("organization_id") @db.Uuid
-  tokenHash           String    @unique @map("token_hash")
-  createdByMembershipId String  @map("created_by_membership_id") @db.Uuid
-  expiresAt           DateTime  @map("expires_at") @db.Timestamptz
-  revokedAt           DateTime? @map("revoked_at") @db.Timestamptz
-  maxUses             Int       @default(100) @map("max_uses")
-  usedCount           Int       @default(0) @map("used_count")
-  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id                    String    @id @default(uuid()) @db.Uuid
+  organizationId        String    @map("organization_id") @db.Uuid
+  tokenHash             String    @unique @map("token_hash")
+  createdByMembershipId String    @map("created_by_membership_id") @db.Uuid
+  expiresAt             DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt             DateTime? @map("revoked_at") @db.Timestamptz
+  maxUses               Int       @default(100) @map("max_uses")
+  usedCount             Int       @default(0) @map("used_count")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([organizationId, createdAt])
   @@map("org_invites")
