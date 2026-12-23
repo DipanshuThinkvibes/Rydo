@@ -163,9 +163,28 @@ describe('Safety, profile and car filters', () => {
       expect((await api(app).get('/api/v1/me/profile').set(w.as('priya')).expect(200)).body.data.photoUrl).toBeNull();
     });
 
-    it('shows the employee ID on my own profile', async () => {
+    it('name, phone and gender are fixed once given: only a missing phone or gender can be added', async () => {
+      const name = (await api(app).get('/api/v1/me').set(w.as('arjun')).expect(200)).body.data.user.name;
+      const renamed = await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ name: 'Someone Else' }).expect(400);
+      expect(renamed.body.error.fields.name).toMatch(/cannot be changed/);
+      await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ name }).expect(200); // the same name is fine (the apps send it back)
+      await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ phone: '+91 98888 77777' }).expect(200); // no phone yet: may be added
+      expect((await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ phone: '+91 90000 11111' }).expect(400)).body.error.fields.phone).toBeDefined();
+      await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ gender: 'MALE' }).expect(200); // not given yet: may be added
+      expect((await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ gender: 'FEMALE' }).expect(400)).body.error.fields.gender).toBeDefined();
+      const u = await prisma.user.findUniqueOrThrow({ where: { id: w.users.arjun } });
+      expect(u).toMatchObject({ name, phone: '+91 98888 77777', gender: 'MALE' });
+      // The profile shows the employee ID from sign-up next to them (read-only).
       await prisma.membership.update({ where: { id: w.ms.arjun }, data: { employeeCode: 'EMP-204' } });
-      expect((await api(app).get('/api/v1/me/profile').set(w.as('arjun')).expect(200)).body.data).toMatchObject({ employeeId: 'EMP-204' });
+      expect((await api(app).get('/api/v1/me/profile').set(w.as('arjun')).expect(200)).body.data).toMatchObject({ employeeId: 'EMP-204', gender: 'MALE' });
+      // An additional phone can be added, changed and removed any time; the sign-up phone stays as it was.
+      await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ additionalPhone: 'not a phone' }).expect(400);
+      await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ additionalPhone: '+91 97777 66666' }).expect(200);
+      await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ additionalPhone: '+91 95555 44444' }).expect(200);
+      expect((await api(app).get('/api/v1/me/profile').set(w.as('arjun')).expect(200)).body.data).toMatchObject({ phone: '+91 98888 77777', additionalPhone: '+91 95555 44444' });
+      expect(JSON.stringify((await api(app).get(`/api/v1/members/${w.ms.arjun}/card`).set(w.as('priya')).expect(200)).body.data)).not.toContain('95555');
+      await api(app).patch('/api/v1/me').set(w.as('arjun')).send({ additionalPhone: null }).expect(200);
+      expect((await api(app).get('/api/v1/me/profile').set(w.as('arjun')).expect(200)).body.data.additionalPhone).toBeNull();
     });
 
     it('updates the phone number, which stays private', async () => {
@@ -212,6 +231,15 @@ describe('Safety, profile and car filters', () => {
       await api(app).post('/api/v1/driver/vehicles').set(w.as('driver')).send({ ...car, carType: 'TRUCK', plateNumber: 'KA 05 TR 2222' }).expect(400);
     });
 
+    it('accepts every body type, so a driver can describe any car', async () => {
+      const types = ['HATCHBACK', 'SEDAN', 'COMPACT_SUV', 'SUV', 'MUV', 'LUXURY', 'OTHER'];
+      for (const [i, carType] of types.entries()) {
+        const plateNumber = `KA 06 CT ${1000 + i}`;
+        await api(app).post('/api/v1/driver/vehicles').set(w.as('driver')).send({ type: 'CAR', carType, make: 'Any', model: `Car ${i}`, color: 'Grey', plateNumber, seatCapacity: 4, isDefault: false }).expect(201);
+        expect((await prisma.vehicle.findFirstOrThrow({ where: { plateNumber } })).carType).toBe(carType);
+      }
+    });
+
     it('filters search by Hatchback / Sedan / SUV and by AC', async () => {
       const ids = (r: { body: { data: { vehicle: { carType: string } }[] } }) => r.body.data.length;
       expect(ids(await search('kiran'))).toBe(1);
@@ -220,6 +248,8 @@ describe('Safety, profile and car filters', () => {
       expect(sedan.body.data[0].vehicle).toMatchObject({ carType: 'SEDAN', hasAc: true });
       expect(ids(await search('kiran', { carTypes: ['SUV'] }))).toBe(0);
       expect(ids(await search('kiran', { carTypes: ['SUV', 'SEDAN'] }))).toBe(1);
+      expect(ids(await search('kiran', { carTypes: ['MUV', 'COMPACT_SUV', 'LUXURY'] }))).toBe(0);
+      expect(ids(await search('kiran', { carTypes: ['HATCHBACK', 'SEDAN', 'COMPACT_SUV', 'SUV', 'MUV', 'LUXURY', 'OTHER'] }))).toBe(1);
       expect(ids(await search('kiran', { ac: true }))).toBe(1);
       expect(ids(await search('kiran', { ac: false }))).toBe(0);
       await api(app).post('/api/v1/rides/search').set(w.as('kiran')).send({ pickup: { label: 'Home', ...HOME }, drop: { label: 'Office', ...OFFICE }, date: tomorrow, fromTime: '08:00', toTime: '09:00', carTypes: ['BUS'] }).expect(400);

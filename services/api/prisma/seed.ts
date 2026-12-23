@@ -3,7 +3,7 @@
  * Super Admin = SEED_SUPER_ADMIN_EMAIL. Demo company "Acme Tech" uses the reserved domain acme.test,
  * so no real person ever gets these emails (Mailpit catches them locally).
  */
-import { PrismaClient } from '@prisma/client';
+import { OrgRole, PrismaClient } from '@prisma/client';
 import { hashPassword } from '../src/auth/password';
 import { CreateBucketCommand, HeadBucketCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
@@ -115,7 +115,125 @@ async function main() {
     });
   }
 
-  console.log(`Seeded: super admin ${superEmail}, company "Acme Tech" (acme.test) with ${people.length} people. Admin web password: ${devPassword}`);
+  const campus = await seedCampus(prisma, withPassword);
+  console.log(`Seeded: super admin ${superEmail}, company "Acme Tech" (acme.test) with ${people.length} people. RYDO Campus: ${campus}. Admin web password: ${devPassword}`);
+}
+
+// ───────────── RYDO Campus demo school ─────────────
+// "Greenfield Public School" (greenfield.test), Jaipur. Runs once: if the school is already there, nothing changes.
+// Office logins (password = SEED_DEV_PASSWORD): transport@greenfield.test (transport in-charge, school admin),
+// principal@greenfield.test (view only), office@greenfield.test (front office). Parents sign in with an email code.
+const DAY = 86_400_000;
+const date = (daysFromNow: number) => new Date(new Date(Date.now() + daysFromNow * DAY).toISOString().slice(0, 10) + 'T00:00:00.000Z');
+
+async function seedCampus(prisma: PrismaClient, withPassword: (email: string) => Promise<unknown>) {
+  if (await prisma.organization.findUnique({ where: { slug: 'greenfield' } })) return 'Greenfield Public School already there';
+
+  const org = await prisma.organization.create({
+    data: {
+      name: 'Greenfield Public School',
+      slug: 'greenfield',
+      kind: 'SCHOOL',
+      emailDomains: ['greenfield.test'],
+      status: 'ACTIVE',
+      timezone: 'Asia/Kolkata',
+      features: { share: false, enterprise: false, campus: true },
+      contactName: 'Sunita Sharma',
+      contactEmail: 'transport@greenfield.test',
+      campusSettings: { handoverCodeUpToClass: 5, maxRideMinutes: 60, alertStopsBefore: 1, womanAttendantRequired: true, morningShiftStart: '07:45', afternoonShiftEnd: '14:00' },
+      licenses: { create: [{ product: 'CAMPUS', notes: 'Demo licence', seatLimit: 600, vehicleLimit: 20, expiresAt: new Date(Date.now() + 365 * DAY), addOns: ['FEES'] }] },
+    },
+  });
+  const organizationId = org.id;
+
+  // Office people (web): password from SEED_DEV_PASSWORD, or sign in with an email code.
+  const office: { email: string; name: string; roles: OrgRole[] }[] = [
+    { email: 'transport@greenfield.test', name: 'Sunita Sharma', roles: ['ORG_ADMIN', 'TRANSPORT_INCHARGE'] },
+    { email: 'principal@greenfield.test', name: 'Dr. Anil Joshi', roles: ['PRINCIPAL'] },
+    { email: 'office@greenfield.test', name: 'Ritu Agarwal', roles: ['FRONT_OFFICE'] },
+  ];
+  for (const p of office) {
+    const user = await prisma.user.upsert({ where: { email: p.email }, update: {}, create: { email: p.email, name: p.name } });
+    await prisma.membership.create({ data: { organizationId, userId: user.id, status: 'ACTIVE', joinedVia: 'ADDED_BY_ADMIN', decidedAt: new Date(), roles: { create: p.roles.map((role) => ({ role })) } } });
+    await withPassword(p.email);
+  }
+
+  const bus = async (number: string, plateNumber: string, seats: number, extra: Partial<{ insuranceUntil: Date; inWorkshop: boolean }> = {}) =>
+    prisma.campusBus.create({
+      data: { organizationId, number, plateNumber, seats, hasCctv: true, hasGps: true, fitnessUntil: date(240), insuranceUntil: date(300), permitUntil: date(400), pucUntil: date(90), ...extra },
+    });
+  const bus7 = await bus('Bus 7', 'RJ14 PA 7009', 40);
+  const bus12 = await bus('Bus 12', 'RJ14 PB 1212', 32, { insuranceUntil: date(12) });
+  await bus('Bus 3', 'RJ14 PA 3003', 40, { inWorkshop: true });
+
+  const staff = async (kind: 'DRIVER' | 'ATTENDANT', name: string, phone: string, policeCheck: 'VERIFIED' | 'PENDING' = 'VERIFIED') =>
+    prisma.campusStaff.create({
+      data: { organizationId, kind, name, phone, policeCheck, ...(kind === 'DRIVER' ? { licenceNumber: `RJ14 2011 ${phone.slice(-4)}`, licenceUntil: date(700) } : {}) },
+    });
+  const suresh = await staff('DRIVER', 'Suresh Meena', '98290 11001');
+  const ramesh = await staff('DRIVER', 'Ramesh Gurjar', '98290 11002');
+  await staff('DRIVER', 'Mahesh Saini', '98290 11003', 'PENDING');
+  const sunitaDevi = await staff('ATTENDANT', 'Sunita Devi', '98290 22001');
+  const kavita = await staff('ATTENDANT', 'Kavita Sharma', '98290 22002');
+  await staff('ATTENDANT', 'Pooja Verma', '98290 22003', 'PENDING');
+
+  const route = async (name: string, crew: { busId: string; driverId: string; attendantId: string }, stops: [string, string, number, number, string, string][]) => {
+    const r = await prisma.campusRoute.create({ data: { organizationId, name, ...crew } });
+    const ids: string[] = [];
+    for (const [i, [stopName, landmark, lat, lng, pickupTime, dropTime]] of stops.entries()) {
+      ids.push((await prisma.campusRouteStop.create({ data: { organizationId, routeId: r.id, position: i + 1, name: stopName, landmark, lat, lng, pickupTime, dropTime, monthlyFee: 1800 } })).id);
+    }
+    return ids;
+  };
+  const r7 = await route('Route 7 Vaishali Nagar', { busId: bus7.id, driverId: suresh.id, attendantId: sunitaDevi.id }, [
+    ['Amrapali Circle', 'Near the fountain', 26.9105, 75.7366, '07:05', '14:34'],
+    ['Gandhi Path', 'Opposite the petrol pump', 26.9047, 75.7448, '07:12', '14:26'],
+    ['Chitrakoot Stadium', 'Gate 2', 26.8979, 75.7509, '07:20', '14:18'],
+    ['Queens Road', 'Bus stand', 26.8921, 75.7626, '07:28', '14:10'],
+  ]);
+  const r12 = await route('Route 12 Jagatpura', { busId: bus12.id, driverId: ramesh.id, attendantId: kavita.id }, [
+    ['Jagatpura Flyover', 'Below the flyover', 26.8279, 75.8441, '07:00', '14:40'],
+    ['Akshaya Patra', 'Temple gate', 26.8357, 75.8312, '07:10', '14:30'],
+    ['Malviya Nagar Sector 6', 'Park corner', 26.8541, 75.8167, '07:22', '14:16'],
+  ]);
+
+  const kids: [string, string, string, string, string, string, string][] = [
+    // admission no, name, class, section, stop, parent name, parent email
+    ['GF-1001', 'Aarav Mehta', '4', 'B', r7[0], 'Neha Mehta', 'neha.mehta@parents.test'],
+    ['GF-1002', 'Siya Mehta', 'UKG', 'A', r7[0], 'Neha Mehta', 'neha.mehta@parents.test'],
+    ['GF-1003', 'Kabir Singh', '7', 'A', r7[1], 'Harpreet Singh', 'harpreet@parents.test'],
+    ['GF-1004', 'Ananya Gupta', '2', 'C', r7[1], 'Pooja Gupta', 'pooja.gupta@parents.test'],
+    ['GF-1005', 'Vihaan Jain', '9', 'B', r7[2], 'Rakesh Jain', 'rakesh.jain@parents.test'],
+    ['GF-1006', 'Myra Khandelwal', '1', 'A', r7[3], 'Shalini Khandelwal', 'shalini@parents.test'],
+    ['GF-1007', 'Reyansh Sharma', '5', 'A', r12[0], 'Amit Sharma', 'amit.sharma@parents.test'],
+    ['GF-1008', 'Ira Choudhary', '3', 'B', r12[1], 'Deepa Choudhary', 'deepa@parents.test'],
+    ['GF-1009', 'Dev Malhotra', '11', 'A', r12[2], 'Vikram Malhotra', 'vikram@parents.test'],
+    ['GF-1010', 'Tanya Rathore', '6', 'C', r12[2], '', ''],
+  ];
+  for (const [admissionNo, name, className, section, stopId, parentName, parentEmail] of kids) {
+    const s = await prisma.student.create({ data: { organizationId, admissionNo, name, className, section, stopId, staffNote: admissionNo === 'GF-1001' ? 'Inhaler in the school bag' : null } });
+    if (!parentEmail) continue;
+    const user = await prisma.user.upsert({ where: { email: parentEmail }, update: {}, create: { email: parentEmail, name: parentName } });
+    const m = await prisma.membership.upsert({
+      where: { organizationId_userId: { organizationId, userId: user.id } },
+      update: {},
+      create: { organizationId, userId: user.id, status: 'ACTIVE', joinedVia: 'ADDED_BY_ADMIN', decidedAt: new Date(), roles: { create: [{ role: 'PARENT' }] } },
+    });
+    await prisma.guardianLink.create({
+      data: { organizationId, studentId: s.id, name: parentName, relation: 'Parent', email: parentEmail, membershipId: m.id, isPrimary: true, status: admissionNo === 'GF-1009' ? 'PENDING' : 'APPROVED', decidedAt: new Date() },
+    });
+  }
+  await prisma.pickupPerson.create({ data: { organizationId, studentId: (await prisma.student.findFirstOrThrow({ where: { organizationId, admissionNo: 'GF-1001' } })).id, name: 'Ramesh Mehta', relation: 'Grandfather', phone: '98290 33001', approved: true } });
+
+  await prisma.campusHoliday.createMany({
+    data: [
+      { organizationId, date: date(10), name: 'Winter break' },
+      { organizationId, date: date(11), name: 'Winter break' },
+      { organizationId, date: date(41), name: 'Republic Day' },
+    ],
+  });
+
+  return 'Greenfield Public School (greenfield.test): sign in as transport@greenfield.test, principal@ or office@';
 }
 
 main().finally(() => prisma.$disconnect());

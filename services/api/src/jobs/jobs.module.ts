@@ -3,6 +3,7 @@ import { JOB_QUEUE, JobQueue } from '../adapters/job-queue';
 import { RidesModule } from '../rides/rides.module';
 import { RideGeneratorService } from '../rides/ride-generator.service';
 import { BookingService } from '../rides/booking.service';
+import { RideStartWatchService } from '../rides/ride-start-watch.service';
 import { DriversModule } from '../drivers/drivers.module';
 import { DocumentExpiryService } from '../drivers/document-expiry.service';
 import { TripService } from '../tracking/trip.service';
@@ -39,6 +40,7 @@ export class JobsRegistry implements OnApplicationBootstrap {
     private readonly chat: ChatService,
     private readonly alerts: RideAlertsService,
     private readonly regular: RegularRidesService,
+    private readonly startWatch: RideStartWatchService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -59,6 +61,12 @@ export class JobsRegistry implements OnApplicationBootstrap {
     await this.jobs.schedule('documents.expiry', '0 1 * * *', TZ);
     await this.jobs.work('tracking.retention', async () => this.log.log(`GPS partitions: ${JSON.stringify(await this.trips.retention())}`));
     await this.jobs.schedule('tracking.retention', '0 2 * * *', TZ);
+    // Every 5 minutes: remind drivers to start rides that are due, and cancel rides not started 2 hours after departure.
+    await this.jobs.work('rides.start-watch', async () => {
+      const r = await this.startWatch.run();
+      if (r.reminded || r.cancelled) this.log.log(`Ride start watch: ${JSON.stringify(r)}`);
+    });
+    await this.jobs.schedule('rides.start-watch', '*/5 * * * *', TZ);
     // Chat is kept for 3 months: older messages are deleted every night.
     await this.jobs.work('chat.retention', async () => this.log.log(`Chat: deleted ${await this.chat.retention()} messages older than 3 months`));
     await this.jobs.schedule('chat.retention', '30 2 * * *', TZ);

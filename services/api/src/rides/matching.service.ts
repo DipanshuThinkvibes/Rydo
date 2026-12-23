@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DEFAULT_ORG_SETTINGS, DROP_SAME_METERS, PICKUP_MAX_METERS, orgFeatures, type OrgFeatures, type OrgSettings, type RideAround, type RideMatch, type RidesAround, type RideSearch } from '@rydo/shared';
+import { DEFAULT_ORG_SETTINGS, DROP_SAME_METERS, NEARBY_VEHICLE_HOURS, NEARBY_VEHICLE_RADIUS_M, PICKUP_MAX_METERS, orgFeatures, type OrgFeatures, type OrgSettings, type CarType, type NearbyVehicle, type RideAround, type RideMatch, type RidesAround, type RideSearch } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { STORAGE_ADAPTER, StorageAdapter } from '../adapters/storage.adapter';
 import { profilePhotoUrls, vehicleFrontPhotoUrls } from '../common/photos';
@@ -27,8 +27,9 @@ interface Row {
   wantTo: Date;
   driverMembershipId: string;
   driverName: string;
+  driverVerified: boolean;
   type: 'CAR' | 'BIKE';
-  carType: 'HATCHBACK' | 'SEDAN' | 'SUV' | null;
+  carType: CarType | null;
   make: string;
   model: string;
   color: string;
@@ -81,6 +82,39 @@ export class MatchingService {
     return { ...s, features };
   }
 
+  /**
+   * Colleagues' vehicles around a pickup point (Find a ride map): rides under way, or leaving within NEARBY_VEHICLE_HOURS,
+   * with a free seat, whose car is now (or whose ride starts) within NEARBY_VEHICLE_RADIUS_M. Same company only, not my own
+   * rides, women-only rides only for women, nobody either side blocked. Positions are rounded to about 300 m for privacy.
+   */
+  async nearbyVehicles(org: { organizationId: string; membershipId: string }, at: { lat: number; lng: number }): Promise<NearbyVehicle[]> {
+    const me = await this.prisma.membership.findUniqueOrThrow({ where: { id: org.membershipId }, include: { user: { select: { gender: true } } } });
+    const female = me.user.gender === 'FEMALE';
+    const rows = await this.prisma.$queryRaw<{ rideId: string; vehicleType: 'CAR' | 'BIKE'; lat: number; lng: number; live: boolean; departAt: Date; seatsFree: number; distanceMeters: number }[]>`
+      WITH here AS (SELECT ST_SetSRID(ST_MakePoint(${at.lng}, ${at.lat}), 4326)::geography AS pt)
+      SELECT r.id AS "rideId", v.type::text AS "vehicleType",
+        ROUND((ST_Y(p.pt::geometry) / 0.003)::numeric) * 0.003 AS lat,
+        ROUND((ST_X(p.pt::geometry) / 0.003)::numeric) * 0.003 AS lng,
+        (l.location IS NOT NULL) AS live, r.depart_at AS "departAt",
+        (r.seats_total - r.seats_booked)::int AS "seatsFree",
+        ST_Distance(p.pt, here.pt)::int AS "distanceMeters"
+      FROM rides r
+      JOIN vehicles v ON v.id = r.vehicle_id
+      CROSS JOIN here
+      LEFT JOIN LATERAL (SELECT location FROM vehicle_locations WHERE ride_id = r.id AND r.status = 'IN_PROGRESS' ORDER BY recorded_at DESC LIMIT 1) l ON true
+      CROSS JOIN LATERAL (SELECT COALESCE(l.location, r.origin) AS pt) p
+      WHERE r.organization_id = ${org.organizationId}::uuid
+        AND r.driver_membership_id <> ${org.membershipId}::uuid
+        AND r.seats_total > r.seats_booked
+        AND (r.status = 'IN_PROGRESS' OR (r.status = 'SCHEDULED' AND r.depart_at BETWEEN now() - interval '30 minutes' AND now() + ${NEARBY_VEHICLE_HOURS}::int * interval '1 hour'))
+        AND (NOT r.women_only OR ${female})
+        AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id = r.driver_membership_id AND b.blocked_id = ${org.membershipId}::uuid) OR (b.blocked_id = r.driver_membership_id AND b.blocker_id = ${org.membershipId}::uuid))
+        AND ST_DWithin(p.pt, here.pt, ${NEARBY_VEHICLE_RADIUS_M})
+      ORDER BY "distanceMeters"
+      LIMIT 30`;
+    return rows.map((r) => ({ rideId: r.rideId, vehicleType: r.vehicleType, at: { lat: Number(r.lat), lng: Number(r.lng) }, live: r.live, departAt: r.departAt.toISOString(), seatsFree: r.seatsFree, distanceMeters: r.distanceMeters }));
+  }
+
   async search(org: { organizationId: string; membershipId: string }, s: RideSearch, opts: { onlyRideIds?: string[]; excludeRideIds?: string[]; nearby?: boolean } = {}): Promise<RideMatch[]> {
     const settings = await this.settings(org.organizationId);
     const radius = settings.pickupRadiusMeters;
@@ -107,9 +141,11 @@ export class MatchingService {
         ST_Y(c.mp) AS "pLat", ST_X(c.mp) AS "pLng", ST_Y(c.md) AS "dLat", ST_X(c.md) AS "dLng",
         (ST_DWithin(r.route_line, q.p, ${PICKUP_MAX_METERS}) AND ST_DWithin(r.destination, q.d, ${DROP_SAME_METERS})) AS direct,
         ST_LineLocatePoint(r.route_line::geometry, q.p::geometry) AS pf, ST_LineLocatePoint(r.route_line::geometry, q.d::geometry) AS df,
+        ST_Y(c.mp) AS "pLat", ST_X(c.mp) AS "pLng", ST_Y(c.md) AS "dLat", ST_X(c.md) AS "dLng",
         ((${s.date}::date + ${s.fromTime}::time) AT TIME ZONE o.timezone) AS "wantFrom",
         ((${s.date}::date + ${s.toTime}::time) AT TIME ZONE o.timezone) AS "wantTo",
         m.id AS "driverMembershipId", u.name AS "driverName",
+        EXISTS (SELECT 1 FROM driver_profiles dp WHERE dp.membership_id = m.id AND dp.status = 'VERIFIED') AS "driverVerified",
         v.type::text AS type, v.car_type::text AS "carType", v.make, v.model, v.color, v.plate_number AS "plateNumber", v.has_ac AS "hasAc", v.id AS "vehicleId", v.check_status::text AS "checkStatus",
         (SELECT avg(stars)::float FROM ratings WHERE ratee_membership_id = m.id) AS rating,
         (SELECT count(*)::int FROM ratings WHERE ratee_membership_id = m.id) AS "ratingCount",
@@ -244,6 +280,7 @@ export class MatchingService {
     const score = Math.min(100, Math.round(100 * (W.pickup * parts.pickup + W.time * parts.time + W.drop * parts.drop + W.rating * parts.rating + W.type * parts.type)) + (r.preferred ? 10 : 0) + 2 * matched.length);
 
     const time = (d: Date) => new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: r.timezone }).format(d);
+    const nearby = r.pickupM > radius || r.dropM > radius;
     const reasons = [
       r.pickupM < 50 ? 'Passes right by your pickup' : `Pickup ${r.pickupM >= 1000 ? `${(r.pickupM / 1000).toFixed(1)} km` : `${Math.round(r.pickupM / 10) * 10} m`} from the route`,
       offMin === 0 ? `Picks you up around ${time(pickupEta)}, in your window` : `Picks you up around ${time(pickupEta)} (${Math.round(offMin)} min ${pickupEta.getTime() < from ? 'early' : 'late'})`,
@@ -273,7 +310,7 @@ export class MatchingService {
       alreadyRequested: r.requestStatus !== null,
       requestStatus: r.requestStatus,
       // From another company: first name only, and the company shown, so riders know who they are riding with.
-      driver: { membershipId: r.driverMembershipId, name: r.otherCompany ? r.driverName.split(' ')[0] : r.driverName, rating, ratingCount: r.ratingCount, rules },
+      driver: { membershipId: r.driverMembershipId, name: r.otherCompany ? r.driverName.split(' ')[0] : r.driverName, rating, ratingCount: r.ratingCount, verified: r.driverVerified, rules },
       company: r.company,
       otherCompany: r.otherCompany,
       vehicle: { type: r.type, carType: r.carType, make: r.make, model: r.model, color: r.color, plateNumber: r.plateNumber, hasAc: r.hasAc },

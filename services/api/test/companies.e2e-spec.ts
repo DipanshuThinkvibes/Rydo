@@ -23,6 +23,12 @@ describe('Public company search', () => {
     expect(JSON.stringify(r)).not.toContain('secret@tv.com');
   });
 
+  it('ignores spaces and finds a company by its email domain; wildcards are taken literally', async () => {
+    expect((await api(app).get('/api/v1/public/companies?q=think%20vibes').expect(200)).body.data.map((c: { name: string }) => c.name)).toEqual(['Thinkvibes']);
+    expect((await api(app).get('/api/v1/public/companies?q=thinkvibes.com').expect(200)).body.data.map((c: { name: string }) => c.name)).toEqual(['Thinkvibes']);
+    expect((await api(app).get('/api/v1/public/companies?q=%25%25').expect(200)).body.data).toEqual([]);
+  });
+
   it('hides companies that are not live, and needs 2 letters', async () => {
     expect((await api(app).get('/api/v1/public/companies?q=waiting').expect(200)).body.data).toEqual([]);
     expect((await api(app).get('/api/v1/public/companies?q=t').expect(200)).body.data).toEqual([]);

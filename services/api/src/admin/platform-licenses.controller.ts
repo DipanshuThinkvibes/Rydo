@@ -9,6 +9,9 @@ import {
   licenseState,
   licenseUpdateSchema,
   orgFeatures,
+  productAllowed,
+  productNotAllowedMessage,
+  type OrgKind,
   type LicenseIssue,
   type LicenseUpdate,
   type LicenseProduct,
@@ -43,7 +46,7 @@ export class PlatformLicensesController {
     private readonly audit: AuditService,
   ) {}
 
-  private shape(l: { id: string; organizationId: string; product: string; status: string; startsAt: Date; expiresAt: Date | null; notes: string | null; statusReason: string | null; remindedDays?: number | null; updatedAt: Date }) {
+  private shape(l: { id: string; organizationId: string; product: string; status: string; startsAt: Date; expiresAt: Date | null; notes: string | null; statusReason: string | null; remindedDays?: number | null; seatLimit?: number | null; vehicleLimit?: number | null; addOns?: string[]; updatedAt: Date }) {
     return {
       id: l.id,
       organizationId: l.organizationId,
@@ -55,6 +58,9 @@ export class PlatformLicensesController {
       notes: l.notes,
       statusReason: l.statusReason,
       remindedDays: l.remindedDays ?? null,
+      seatLimit: l.seatLimit ?? null,
+      vehicleLimit: l.vehicleLimit ?? null,
+      addOns: l.addOns ?? [],
       updatedAt: l.updatedAt,
     };
   }
@@ -78,7 +84,7 @@ export class PlatformLicensesController {
   async summary() {
     const [rows, orgs] = await Promise.all([
       this.prisma.license.findMany({ where: { organization: { status: { not: 'PENDING' } } } }),
-      this.prisma.organization.findMany({ where: { status: { not: 'PENDING' } }, select: { id: true, licenses: { select: { product: true, status: true, startsAt: true, expiresAt: true } } } }),
+      this.prisma.organization.findMany({ where: { status: { not: 'PENDING' }, kind: 'COMPANY' }, select: { id: true, licenses: { select: { product: true, status: true, startsAt: true, expiresAt: true } } } }),
     ]);
     const states = rows.map((l) => ({ l, s: licenseState(l) as LicenseState, d: licenseDaysLeft(l) }));
     const count = (s: LicenseState) => states.filter((x) => x.s === s).length;
@@ -91,7 +97,7 @@ export class PlatformLicensesController {
         suspended: count('SUSPENDED'),
         revoked: count('REVOKED'),
         byProduct: LICENSE_PRODUCTS.map((p) => ({ product: p, active: states.filter((x) => x.l.product === p && x.s === 'ACTIVE').length })),
-        /** Clients that cannot use RYDO Share right now (no valid Share licence). */
+        /** Companies that cannot use RYDO Share right now (no valid Share licence). Schools and colleges never hold Share. */
         clientsWithoutShare: orgs.filter((o) => !o.licenses.some((l) => l.product === 'SHARE' && licenseState(l) === 'ACTIVE')).length,
         expiringDays: EXPIRING_DAYS,
       },
@@ -110,16 +116,23 @@ export class PlatformLicensesController {
   @Put('organizations/:id/licenses/:product')
   @HttpCode(200)
   async issue(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Param('product', productPipe) product: LicenseProduct, @Body(new ZodPipe(licenseIssueSchema)) b: LicenseIssue) {
-    const org = await this.prisma.organization.findUnique({ where: { id }, select: { id: true } });
+    const org = await this.prisma.organization.findUnique({ where: { id }, select: { id: true, kind: true } });
     if (!org) throw new AppError('NOT_FOUND', 'Company not found.', 404);
+    // A company holds Share and Enterprise; a school or college holds only Campus.
+    if (!productAllowed(org.kind as OrgKind, product)) throw new AppError('PRODUCT_NOT_ALLOWED', productNotAllowedMessage(product), 400);
     const startsAt = b.startsAt ? dayStart(b.startsAt) : new Date();
     const expiresAt = b.expiresAt ? dayEnd(b.expiresAt) : null;
     if (expiresAt && expiresAt <= startsAt) throw new AppError('VALIDATION_ERROR', 'The end date must be after the start date.', 400, { expiresAt: 'Pick a date after the start.' });
     const before = await this.prisma.license.findUnique({ where: { organizationId_product: { organizationId: id, product } } });
     const row = await this.prisma.license.upsert({
       where: { organizationId_product: { organizationId: id, product } },
-      create: { organizationId: id, product, startsAt, expiresAt, notes: b.notes ?? null, issuedById: auth.userId },
-      update: { status: 'ACTIVE', startsAt, expiresAt, statusReason: null, remindedDays: null, ...(b.notes !== undefined ? { notes: b.notes } : {}), issuedById: auth.userId },
+      create: { organizationId: id, product, startsAt, expiresAt, notes: b.notes ?? null, seatLimit: b.seatLimit ?? null, vehicleLimit: b.vehicleLimit ?? null, issuedById: auth.userId },
+      update: {
+        status: 'ACTIVE', startsAt, expiresAt, statusReason: null, remindedDays: null, issuedById: auth.userId,
+        ...(b.notes !== undefined ? { notes: b.notes } : {}),
+        ...(b.seatLimit !== undefined ? { seatLimit: b.seatLimit } : {}),
+        ...(b.vehicleLimit !== undefined ? { vehicleLimit: b.vehicleLimit } : {}),
+      },
     });
     // Issuing a product also switches its module on, so the licence is the only thing RYDO has to manage.
     const o = await this.prisma.organization.findUniqueOrThrow({ where: { id }, select: { features: true } });
@@ -131,7 +144,7 @@ export class PlatformLicensesController {
       entityType: 'license',
       entityId: row.id,
       before: before ? { product, state: licenseState(before), expiresAt: before.expiresAt } : undefined,
-      after: { product, startsAt, expiresAt },
+      after: { product, startsAt, expiresAt, seatLimit: row.seatLimit, vehicleLimit: row.vehicleLimit },
     });
     return { data: this.shape(row) };
   }
@@ -160,8 +173,8 @@ export class PlatformLicensesController {
   private async change(auth: AuthContext, id: string, product: LicenseProduct, status: 'SUSPENDED' | 'ACTIVE' | 'REVOKED', reason: string, action: string) {
     const l = await this.prisma.license.findUnique({ where: { organizationId_product: { organizationId: id, product } } });
     if (!l) throw new AppError('NOT_FOUND', 'This company has no such licence.', 404);
-    if (status === 'SUSPENDED' && l.status !== 'ACTIVE') throw new AppError('CONFLICT', 'Only an active licence can be paused.', 409);
-    if (status === 'ACTIVE' && l.status !== 'SUSPENDED') throw new AppError('CONFLICT', 'Only a paused licence can be resumed. To bring back a revoked one, issue it again.', 409);
+    if (status === 'SUSPENDED' && l.status !== 'ACTIVE') throw new AppError('CONFLICT', 'Only an active licence can be put on hold.', 409);
+    if (status === 'ACTIVE' && l.status !== 'SUSPENDED') throw new AppError('CONFLICT', 'Only a licence on hold can be resumed. To bring back a revoked one, issue it again.', 409);
     if (status === 'REVOKED' && l.status === 'REVOKED') throw new AppError('CONFLICT', 'This licence is already revoked.', 409);
     const row = await this.prisma.license.update({ where: { id: l.id }, data: { status, statusReason: status === 'ACTIVE' ? null : reason } });
     await this.audit.log({ organizationId: id, actorUserId: auth.userId, action, entityType: 'license', entityId: l.id, before: { product, state: licenseState(l) }, after: { product, state: licenseState(row), reason } });

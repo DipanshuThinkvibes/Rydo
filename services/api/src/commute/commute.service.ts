@@ -1,5 +1,5 @@
 import { forwardRef, Inject, Injectable, Logger } from '@nestjs/common';
-import type { CommuteDayView, CommuteUpdate, LatLng, LegState, Place } from '@rydo/shared';
+import { COMMUTE_DAYS_AHEAD, type CommuteDayView, type CommuteUpdate, type LatLng, type LegState, type Place } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppError } from '../common/app-error';
 import { MatchingService } from '../rides/matching.service';
@@ -76,6 +76,7 @@ export class CommuteService {
 
   async week(org: Org, count = 14, from?: string): Promise<CommuteDayView[]> {
     const dates = await this.days(org.organizationId, count, from);
+    if (!dates.length) return [];
     const [rows, legs, waits] = await Promise.all([
       this.prisma.commuteDay.findMany({ where: { membershipId: org.membershipId, date: { gte: new Date(`${dates[0]}T00:00:00Z`), lte: new Date(`${dates[dates.length - 1]}T00:00:00Z`) } } }),
       this.prisma.$queryRaw<{ day: string; direction: Leg; state: 'BOOKED' | 'REQUESTED'; rideId: string; driverName: string; departAt: Date }[]>`

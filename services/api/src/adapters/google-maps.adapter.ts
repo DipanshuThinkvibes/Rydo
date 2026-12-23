@@ -25,6 +25,9 @@ export function decodePolyline(encoded: string): LatLng[] {
   return points;
 }
 
+/** A leading Open Location Code ("WJCV+GR3, ") in a Google address. */
+export const PLUS_CODE_PREFIX = /^[23456789CFGHJMPQRVWX]{2,8}\+[23456789CFGHJMPQRVWX]{2,3},\s*/;
+
 /** Google Maps Platform: Places API (New) and Routes API. Server key only; it never reaches the apps. */
 @Injectable()
 export class GoogleMapsAdapter implements MapsAdapter {
@@ -101,4 +104,5 @@ export class GoogleMapsAdapter implements MapsAdapter {
     if (!r) throw new AppError('MAPS_UNAVAILABLE', 'No road route found between these places.', HttpStatus.UNPROCESSABLE_ENTITY);
     return { distanceMeters: r.distanceMeters, durationSeconds: parseInt(r.duration, 10), path: decodePolyline(r.polyline.encodedPolyline) };
   }
+
 }

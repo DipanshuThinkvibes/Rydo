@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 /**
  * Public company search for the sign-up screen: only companies that are live on RYDO, and only what a new employee
  * needs to pick theirs (name, email domains, departments, office names). Needs 2+ letters so nobody can list everyone.
+ * Used by the web and the mobile sign-up.
  */
 @Controller('public/companies')
 export class PublicCompaniesController {
@@ -17,10 +18,16 @@ export class PublicCompaniesController {
   async search(@Query('q') q?: string) {
     const text = (q ?? '').trim().slice(0, 60);
     if (text.length < 2) return { data: [] };
+    // Spaces and capitals don't matter ("thinkvibes" finds "Think Vibes"), and the email domain counts too ("thinkvibes.com").
+    const term = `%${text.toLowerCase().replace(/\s+/g, '').replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const ids = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM organizations
+      WHERE status = 'ACTIVE'
+        AND (replace(lower(name), ' ', '') LIKE ${term} OR EXISTS (SELECT 1 FROM unnest(email_domains) d WHERE lower(d) LIKE ${term}))
+      ORDER BY name LIMIT 8`;
     const orgs = await this.prisma.organization.findMany({
-      where: { status: 'ACTIVE', name: { contains: text, mode: 'insensitive' } },
+      where: { id: { in: ids.map((r) => r.id) } },
       orderBy: { name: 'asc' },
-      take: 8,
       select: {
         id: true,
         name: true,
