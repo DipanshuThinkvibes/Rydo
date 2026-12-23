@@ -1,0 +1,21 @@
+Name,Work email,Employee ID,Team,Designation,Office,Phone,Manager name,Manager email,Role
+Harsh Vardhan,harsh.vardhan@thinkvibes.com,TV1021,Engineering,Mobile Developer,,9876520001,Aarav Mehta,aarav.mehta@thinkvibes.com,employee
+Riya Sethi,riya.sethi@thinkvibes.com,TV1022,Engineering,Data Engineer,,9876520002,Aarav Mehta,aarav.mehta@thinkvibes.com,employee
+Kunal Bhatia,kunal.bhatia@thinkvibes.com,TV1023,Engineering,Full Stack Developer,,9876520003,Aarav Mehta,aarav.mehta@thinkvibes.com,employee
+Simran Kaur,simran.kaur@thinkvibes.com,TV1024,Engineering,QA Analyst,,9876520004,Aarav Mehta,aarav.mehta@thinkvibes.com,employee
+Yash Agrawal,yash.agrawal@thinkvibes.com,TV1025,Engineering,Cloud Engineer,,9876520005,Aarav Mehta,aarav.mehta@thinkvibes.com,employee
+Nidhi Sharma,nidhi.sharma@thinkvibes.com,TV1026,HR,Payroll Executive,,9876520006,Priya Verma,priya.verma@thinkvibes.com,employee
+Abhishek Mishra,abhishek.mishra@thinkvibes.com,TV1027,HR,HR Business Partner,,9876520007,Priya Verma,priya.verma@thinkvibes.com,employee
+Ankita Rathi,ankita.rathi@thinkvibes.com,TV1028,Sales,Key Account Manager,,9876520008,Meera Iyer,meera.iyer@thinkvibes.com,employee
+Gaurav Soni,gaurav.soni@thinkvibes.com,TV1029,Sales,Sales Executive,,9876520009,Meera Iyer,meera.iyer@thinkvibes.com,employee
+Shruti Goyal,shruti.goyal@thinkvibes.com,TV1030,Sales,Pre-Sales Consultant,,9876520010,Meera Iyer,meera.iyer@thinkvibes.com,employee
+Mohit Khandelwal,mohit.khandelwal@thinkvibes.com,TV1031,Sales,Regional Sales Lead,,9876520011,Meera Iyer,meera.iyer@thinkvibes.com,employee
+Tanya Mathur,tanya.mathur@thinkvibes.com,TV1032,Design,Product Designer,,9876520012,Neha Choudhary,neha.choudhary@thinkvibes.com,employee
+Varun Chauhan,varun.chauhan@thinkvibes.com,TV1033,Design,Motion Designer,,9876520013,Neha Choudhary,neha.choudhary@thinkvibes.com,employee
+Pallavi Jain,pallavi.jain@thinkvibes.com,TV1034,Operations,Admin Executive,,9876520014,Manish Yadav,manish.yadav@thinkvibes.com,employee
+Deepak Meena,deepak.meena@thinkvibes.com,TV1035,Operations,Transport Coordinator,,9876520015,Manish Yadav,manish.yadav@thinkvibes.com,employee
+Sakshi Tiwari,sakshi.tiwari@thinkvibes.com,TV1036,Operations,Support Executive,,9876520016,Manish Yadav,manish.yadav@thinkvibes.com,support
+Rajat Arora,rajat.arora@thinkvibes.com,TV1037,Operations,IT Support Engineer,,9876520017,Manish Yadav,manish.yadav@thinkvibes.com,employee
+Megha Purohit,megha.purohit@thinkvibes.com,TV1038,Marketing,Marketing Manager,,9876520018,,,employee
+Aman Saxena,aman.saxena@thinkvibes.com,TV1039,Marketing,Content Strategist,,9876520019,Megha Purohit,megha.purohit@thinkvibes.com,employee
+Ritu Singhal,ritu.singhal@thinkvibes.com,TV1040,Marketing,Digital Marketing Executive,,9876520020,Megha Purohit,megha.purohit@thinkvibes.com,employee

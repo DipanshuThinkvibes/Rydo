@@ -158,3 +158,65 @@ Owner's words: "We are the main product owner for RYDO and we will manage this e
 ## 2026-12-06 My week: home first, and each ride day says which way
 - **Decision:** My week is three numbered steps (home, usual week, calendar), and steps 2–3 are locked until a home is saved. A ride day can need both rides, only Home → Office or only Office → Home: a leg that is not needed is stored as a null time (no schema change). A tap on a calendar day only opens it; a leave of several days starts from a button.
 - **Why:** without a home the planner cannot search, so every later step failed quietly. Many people come in by one route and go back another way (a colleague, a late meeting), so one-way days must be easy. A tap that started a leave surprised people who only wanted to change a day's times.
+## 2026-11-18 - Mobile screens follow the RYDO Share prototype, without new packages for now
+- **Decision:** All 14 screens of RYDO_Share_Mobile_Prototype.pdf are built in apps/mobile on the existing APIs. Maps and icons are drawn with plain views (one map component, same props, so react-native-maps can replace it in one file); live data is polled (ride 4-5 s, chat 4 s); driver location is simulated until expo-location is added. Prototype items with no API (Quiet ride, No smoking, Call, "N colleagues driving now", detour minutes) are left out rather than faked.
+- **Why:** Package installs were blocked in this session, and adding socket.io-client to the mobile package without updating the lock file would break `npm ci` in CI. Masked calls are deliberately "Later" (2026-11-05).
+- **Rejected:** Static Google map images (would put a Maps key in the app and bill per view); fake numbers for features the API does not have.
+
+## 2026-11-18 - Saved addresses with one default per kind (Anjali)
+- **Decision:** People keep many saved addresses (HOME / OFFICE / OTHER, up to 20) in the existing `saved_places` table, with one default per kind (`is_default`). The default home and office drive "To office / To home" ride search and the commute planner; `/me/home` keeps working and now means "the default home".
+- **Why:** Owner asked for multiple editable home and office addresses with a default, searched from the Home screen. Reusing `saved_places` keeps it additive (one column).
+- **Rejected:** A partial unique index for the default (Prisma cannot describe it, so `migrate dev` would fight it); the single default is kept in a transaction instead.
+
+## 2026-11-19 - Self sign-up keeps Aadhaar masked; Google checked through an adapter (Anjali)
+- **Decision:** Employees sign up themselves (domain must belong to a company on RYDO) with employee ID, manager, contact number and an ID proof; HR approves as before. Aadhaar numbers are stored as `XXXX XXXX 1234`; PAN, passport, driving licence and voter ID numbers in full. The ID photo is private (HR only, 5-minute link, every view audited). "Continue with Google" checks the Google ID token via the `IdentityAdapter` (tokeninfo over HTTPS) against `GOOGLE_OAUTH_CLIENT_IDS`.
+- **Why:** UIDAI rules restrict storing full Aadhaar numbers; a masked number plus the photo is enough for HR to check. No package installs were possible, and the adapter rule keeps Google replaceable.
+- **Rejected:** Storing full Aadhaar numbers; skipping email proof for Google users whose Google email is unverified.
+
+## 2026-11-19 - One sign-up API for web and mobile (Anjali)
+- **Decision:** Mobile uses Dipanshu's sign-up API (`/auth/otp/*` or `/auth/google` with mode/expectDomain, then `POST /me/registration`). Only the last 4 characters of any ID number are sent and stored; no ID photo. Added public `GET /auth/companies?q=` and `GET /auth/companies/:id` for "Find your company". This replaces the earlier "Self sign-up keeps Aadhaar masked" entry above.
+- **Why:** Two sign-up APIs for the same data would drift and double the tests; storing only the last 4 characters is safer than masked Aadhaar plus full other IDs and a photo.
+- **Rejected:** Keeping both APIs; keeping my `/auth/signup` with ID photo upload.
+
+## 2026-11-19 - Driver sign-up: Uber-style checklist, government checks behind an adapter (Anjali)
+- **Decision:** Drivers finish a checklist (photo, licence both sides, vehicle, RC, insurance, 3 vehicle photos, safety guidelines). Licence, RC and insurance are checked against Sarathi/Vahan through a DOCUMENT_CHECK adapter; until a provider is chosen it is "off" (HR checks by eye). HR keeps one "Verify driver" button; a failed check needs an explicit, audited "verify anyway". PUC skipped for now.
+- **Why:** Matches what drivers know from Uber; insurance and photos replace an in-person inspection; the adapter keeps the paid provider swappable and out of tests.
+- **Rejected:** Per-document approval (owner prefers one button); background check and payouts (employees are HR-approved; RYDO takes no payments).
+
+## 2026-11-20 - Admin accounts never ride or drive (Anjali)
+- **Decision:** Company, HR and ride desk admins (ORG_ADMIN, HR_ADMIN, OPS_ADMIN) use admin-only accounts. The API refuses every ride and drive route for them with `ADMIN_ACCOUNT` (403), via `@MembersOnly()` in the OrgGuard; admins still watch live trips (`GET /rides/:id/live`). Giving someone an admin role drops their Rider and Driver roles. An admin who wants to carpool signs up separately with their own work email ("separate ID"). In the app, admin accounts open on Admin and see only the Admin and Menu tabs.
+- **Why:** Owner wants the people who approve employees and drivers kept apart from the carpool itself; enforcing it in the API means web and app follow the same rule.
+- **Rejected:** A generated HR login ID (new sign-in type); hiding ride screens in the app only (HR could still ride from the web); blocking HR only (owner chose all company admins).
+
+## 2026-11-24 - Merging dipanshu/rydo-web: his driver application is the base, ours added on top (Anjali)
+- **Decision:** Where both branches built the same thing, Dipanshu's version wins: the driver application (details on the driver profile: date of birth and one licence class; `INSURANCE` document kind; `fileBack` upload; the rule-based vehicle check before HR) and the admin rule (OrgGuard blocks admin accounts on every `share` route; `@AdminMayUse()` for exceptions such as the live trip view). Our `@MembersOnly()` is removed. Kept from our branch on top: 7 car types (`CAR_TYPES`), the government-record check (`DocumentCheckService` + DOCUMENT_CHECK adapter, now on `INSURANCE` and the profile's date of birth/class, with HR's audited "verify anyway" via `ignoreFailedChecks`), and the app's step checklist (`checklist` in `GET /driver/profile` and `GET /admin/drivers`).
+- **Why:** Owner asked to accept incoming changes but keep our features. One driver model avoids two migrations adding the same columns.
+- **Rejected:** Hunk-by-hunk "accept incoming" (left mixed code that did not compile); taking only incoming files (lost car types, records checks and the app's driver steps).
+
+## 2026-11-24 - Driver sign-up: the driver sends a request, HR approves (Anjali)
+- **Decision:** Once the licence, vehicle, RC and insurance are uploaded, the driver taps "Send request to HR" (`POST /driver/application`) and the request goes to the company's HR. RYDO's automatic vehicle check still runs, but it is information for HR, not a gate. HR's "Verify driver" makes the person a driver (DRIVER role) and marks their vehicle verified, so they can publish rides. Profile photo, vehicle photos and guidelines are shown to HR as still open, not required.
+- **Why:** Owner wants HR to be the one who approves drivers for now. Before this, the app never sent the request, and HR only saw requests that had passed every automatic check, so app drivers never reached HR.
+- **Rejected:** Keeping the automatic check as a gate before HR (Dipanshu's merged flow).
+
+## 2026-11-25 - Ride search also suggests nearby and partway rides (Anjali)
+- **Decision:** The rider's search (`POST /rides/search`) returns direct matches (route within the company's pickup distance of both pickup and drop) first, then up to 10 "nearby suggestions" (`nearby: true`): the route passes within max(3 km, 3 × pickup distance) of the pickup/drop, or the ride starts/ends somewhere between them, as long as it carries the rider at least 40% of the way and in the right direction. Each result has `pickupPoint`/`dropPoint` (where to meet and leave the car). Requesting a suggestion stores those meeting points for the driver. Automatic booking (My week) and the waitlist stay strict.
+- **Why:** Owner wants riders to see rides that start or end near or between their points, not only exact route matches.
+- **Rejected:** Widening the company radius for everyone (would hide which rides need a walk and change auto-booking).
+
+## 2026-12-08 - Web downloads as PDF through the print window, not a PDF package (Dipanshu)
+- **Decision:** Company data and the monthly report are built as one document (`apps/web/src/lib/documents.ts`). It is either saved as a CSV for Excel or shown as a styled A4 page in a hidden frame, where the browser's print window saves it as a PDF. The JSON download is gone from the screen.
+- **Why:** Owner wanted PDF or CSV instead of JSON, and "Excel" files that look good. Printing gives a real, well-formatted PDF with no new package and no server work, and one document feeds both formats.
+- **Rejected:** A PDF library in the web app or API (a new dependency and a bigger bundle; still open for emailed PDF attachments). Word (.docx) files (a package, and nobody asked for editing).
+
+## 2026-12-08 - "On hold", "Qualified" and "Rejected" are labels only (Dipanshu)
+- **Decision:** The licence and company status `SUSPENDED` shows as "On hold", and the enquiry statuses `COMPLETED`/`CLOSED` show as "Qualified: form link sent"/"Rejected". Database values and API enums are unchanged.
+- **Why:** Owner asked for the new words. Changing labels needs no migration and keeps the mobile app and existing data working.
+## 2026-12-15 - RYDO Campus Phase 1 data choices (Dipanshu)
+- **Decision:** Clients get a kind (COMPANY / SCHOOL / COLLEGE). A company holds Share and Enterprise, a school or college only Campus (owner, 2026-12-09); the API refuses other licences with `PRODUCT_NOT_ALLOWED`. The Campus licence counts students (`seat_limit`) and buses (`vehicle_limit`).
+- **Decision:** School buses live in their own `campus_buses` table, not in carpool `vehicles`. Why: a carpool vehicle belongs to an employee driver profile and the database allows at most 6 seats; changing that would touch every Share query. Trips (Phase 2) still reuse `rides` and `vehicle_locations`.
+- **Decision:** Bus papers (fitness, insurance, permit, PUC) are dated columns on the bus, and a missing date blocks the bus like an expired one. Stops store lat/lng as plain numbers (no PostGIS yet); Phase 2 can add a geography column when it needs distance queries.
+- **Decision:** A student has one current stop (`students.stop_id`), not a `student_stop_assignments` history table; changes are in the audit log. The regular crew sits on the route (bus, driver, attendant); day-by-day changes come with trips in Phase 2.
+- **Decision:** Drivers and attendants are records first. With an email they get a BUS_DRIVER / ATTENDANT sign-in; parents are invited by email and sign in with an email code. Why: sign-in by mobile number needs a paid SMS provider (open point). BUS_DRIVER is separate from the carpool DRIVER role.
+- **Decision:** Removing a parent's last link takes the PARENT role away, marks the membership LEFT if no role is left, and revokes every open session.
+- **Rejected:** Reusing `vehicles` for buses; a stop-assignment history table in Phase 1; phone OTP for parents now.
+
