@@ -14,6 +14,8 @@ import {
   SETUP_STEPS,
   type SetupStep,
   platformUpdateOrgSchema,
+  productAllowed,
+  productNotAllowedMessage,
   supportGrantSchema,
   type ClientSetup,
   type OrgSettings,
@@ -121,6 +123,10 @@ export class PlatformOrgsController {
       throw new AppError('VALIDATION_ERROR', `The admin's email must use one of the company domains (${b.company.emailDomains.join(', ')}).`, 400, { 'admin.email': 'Use a company email' });
     }
     const passwordHash = b.admin.password ? await hashPassword(b.admin.password) : undefined;
+    // A company holds Share and Enterprise; a school or college holds only Campus (owner, 2026-12-09).
+    const institute = b.kind !== 'COMPANY';
+    if (!institute && b.features.campus) throw new AppError('VALIDATION_ERROR', productNotAllowedMessage('CAMPUS'), 400, { 'features.campus': productNotAllowedMessage('CAMPUS') });
+    const features = institute ? { ...b.features, share: false, enterprise: false, campus: true } : b.features;
 
     const result = await this.prisma.$transaction(async (tx) => {
       const org = await tx.organization.create({
@@ -131,11 +137,12 @@ export class PlatformOrgsController {
           timezone: b.company.timezone,
           status: 'ACTIVE',
           settings: b.settings as Prisma.InputJsonValue,
-          features: b.features as Prisma.InputJsonValue,
+          kind: b.kind,
+          features: features as Prisma.InputJsonValue,
           maxEmployees: b.maxEmployees,
           // Every module switched on gets a licence (RYDO Share by default), so nothing works without one.
           licenses: {
-            create: LICENSE_PRODUCTS.filter((p) => orgFeatures(b.features)[LICENSE_INFO[p].feature]).map((product) => ({
+            create: LICENSE_PRODUCTS.filter((p) => orgFeatures(features)[LICENSE_INFO[p].feature] && productAllowed(b.kind, p)).map((product) => ({
               product,
               issuedById: auth.userId,
               expiresAt: b.licenseEndsOn ? new Date(`${b.licenseEndsOn}T23:59:59.999Z`) : null,
@@ -150,7 +157,8 @@ export class PlatformOrgsController {
       if (b.inquiryId) await tx.onboardingInquiry.updateMany({ where: { id: b.inquiryId }, data: { status: 'ONBOARDED', organizationId: org.id, handledById: auth.userId } });
       const user = await tx.user.upsert({ where: { email: b.admin.email }, update: passwordHash ? { passwordHash } : {}, create: { email: b.admin.email, name: b.admin.name, passwordHash } });
       const m = await tx.membership.create({ data: { organizationId: org.id, userId: user.id, status: 'ACTIVE', decidedAt: new Date() } });
-      await tx.membershipRole.createMany({ data: (['ORG_ADMIN', 'HR_ADMIN'] as const).map((role) => ({ membershipId: m.id, role })) });
+      // An institute's first admin also runs transport; a company's first admin also does HR.
+      await tx.membershipRole.createMany({ data: (institute ? (['ORG_ADMIN', 'TRANSPORT_INCHARGE'] as const) : (['ORG_ADMIN', 'HR_ADMIN'] as const)).map((role) => ({ membershipId: m.id, role })) });
       const teams = [...new Set(b.departments.map((d) => d.trim()).filter(Boolean))];
       if (teams.length) await tx.department.createMany({ data: teams.map((name) => ({ organizationId: org.id, name })) });
       const defaultIdx = Math.max(0, b.offices.findIndex((o) => o.isDefault));
@@ -166,7 +174,7 @@ export class PlatformOrgsController {
           action: 'CLIENT_ONBOARDED',
           entityType: 'organization',
           entityId: org.id,
-          after: { company: b.company, admin: b.admin.email, offices: b.offices.length, features: b.features, maxEmployees: b.maxEmployees },
+          after: { kind: b.kind, company: b.company, admin: b.admin.email, offices: b.offices.length, features, maxEmployees: b.maxEmployees },
         },
         tx,
       );
@@ -319,9 +327,9 @@ export class PlatformOrgsController {
 
 
 
-  private public(o: { id: string; name: string; slug: string; emailDomains: string[]; status: string; timezone: string; features: unknown; maxEmployees: number | null; contactName: string | null; contactEmail: string | null; contactPhone: string | null; planName?: string | null; seatPrice?: number | null; billingCycle?: string; createdAt: Date }) {
+  private public(o: { id: string; name: string; slug: string; emailDomains: string[]; status: string; timezone: string; kind: string; features: unknown; maxEmployees: number | null; contactName: string | null; contactEmail: string | null; contactPhone: string | null; planName?: string | null; seatPrice?: number | null; billingCycle?: string; createdAt: Date }) {
     return {
-      id: o.id, name: o.name, slug: o.slug, emailDomains: o.emailDomains, status: o.status, timezone: o.timezone, createdAt: o.createdAt,
+      id: o.id, name: o.name, slug: o.slug, emailDomains: o.emailDomains, status: o.status, timezone: o.timezone, kind: o.kind, createdAt: o.createdAt,
       features: orgFeatures(o.features), maxEmployees: o.maxEmployees,
       contact: { name: o.contactName, email: o.contactEmail, phone: o.contactPhone },
       plan: { name: o.planName ?? null, seatPrice: o.seatPrice ?? null, billingCycle: o.billingCycle ?? 'MONTHLY' },

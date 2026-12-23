@@ -10,6 +10,7 @@ import { STORAGE_ADAPTER, StorageAdapter } from '../src/adapters/storage.adapter
 import { MAPS_ADAPTER, MapsAdapter } from '../src/adapters/maps.adapter';
 import { GOOGLE_IDENTITY, GoogleIdentityAdapter, GoogleProfile } from '../src/adapters/google-identity.adapter';
 import { BusyTime, CalendarAccessRevoked, CalendarEventInput, GOOGLE_CALENDAR, GoogleCalendarAdapter } from '../src/adapters/google-calendar.adapter';
+import { DOCUMENT_CHECK, type CheckOutcome, type DocumentCheckAdapter, type LicenceRecord, type VehicleRecord } from '../src/adapters/document-check.adapter';
 import { AppError } from '../src/common/app-error';
 import type { LatLng } from '@rydo/shared';
 
@@ -19,6 +20,7 @@ export class FakeMessages implements MessageAdapter {
   async sendEmail(m: { to: string; subject: string; text: string }) {
     this.sent.push(m);
   }
+  async sendSms(_m: { to: string; text: string }) {}
   lastCode(email: string) {
     const msg = [...this.sent].reverse().find((m) => m.to === email && /(sign-in|email verification) code/.test(m.subject));
     return msg?.subject.match(/\d{6}/)?.[0];
@@ -126,9 +128,32 @@ export class FakeMaps implements MapsAdapter {
   }
 }
 
+/**
+ * Government records for tests. Off by default, like DOC_CHECK_PROVIDER=off: every check is "unavailable".
+ * Set `on` and put a licence or vehicle in `licences` / `vehicles` to make it "found"; anything else is then "not found".
+ * Set `down` to make every check "unavailable" again.
+ */
+export class FakeDocumentCheck implements DocumentCheckAdapter {
+  licences = new Map<string, LicenceRecord>();
+  vehicles = new Map<string, VehicleRecord>();
+  on = false;
+  down = false;
+  async checkLicence({ number }: { number: string; dateOfBirth: string }): Promise<CheckOutcome<LicenceRecord>> {
+    if (!this.on || this.down) return { kind: 'unavailable', reason: 'Provider down.' };
+    const r = this.licences.get(number);
+    return r ? { kind: 'found', record: r } : { kind: 'notFound' };
+  }
+  async checkVehicle({ plateNumber }: { plateNumber: string }): Promise<CheckOutcome<VehicleRecord>> {
+    if (!this.on || this.down) return { kind: 'unavailable', reason: 'Provider down.' };
+    const r = this.vehicles.get(plateNumber);
+    return r ? { kind: 'found', record: r } : { kind: 'notFound' };
+  }
+}
+
 export async function createApp() {
   const messages = new FakeMessages();
   const calendar = new FakeCalendar();
+  const records = new FakeDocumentCheck();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(GOOGLE_CALENDAR)
     .useValue(calendar)
@@ -140,12 +165,14 @@ export async function createApp() {
     .useValue(new FakeMaps())
     .overrideProvider(GOOGLE_IDENTITY)
     .useValue(new FakeGoogle())
+    .overrideProvider(DOCUMENT_CHECK)
+    .useValue(records)
     .compile();
   const app = moduleRef.createNestApplication();
   configureApp(app);
   await configureRealtime(app);
   await app.init();
-  return { app, messages, prisma: app.get(PrismaService), calendar };
+  return { app, messages, records, prisma: app.get(PrismaService), calendar };
 }
 
 export async function resetDb(prisma: PrismaService) {

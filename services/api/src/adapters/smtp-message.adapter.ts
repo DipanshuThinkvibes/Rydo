@@ -21,4 +21,11 @@ export class SmtpMessageAdapter implements MessageAdapter {
   async sendEmail(msg: { to: string; subject: string; text: string; html?: string }) {
     await this.transport.sendMail({ from: env().MAIL_FROM, ...msg });
   }
+
+  async sendSms(msg: { to: string; text: string }) {
+    const webhook = env().SMS_WEBHOOK_URL;
+    if (!webhook) return;
+    const response = await fetch(webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(msg) });
+    if (!response.ok) throw new Error(`SMS provider returned ${response.status}`);
+  }
 }

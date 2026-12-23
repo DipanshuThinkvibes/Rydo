@@ -33,6 +33,8 @@ export type InviteJoin = z.infer<typeof inviteJoinSchema>;
  */
 export const addSupportMemberSchema = registrationSchema.extend({
   email: z.string().trim().toLowerCase().email('Enter their work email').max(200),
+  /** HR does not ask for it; the person can add it later in their profile. */
+  gender: registrationSchema.shape.gender.optional(),
 });
 export type AddSupportMember = z.infer<typeof addSupportMemberSchema>;
 

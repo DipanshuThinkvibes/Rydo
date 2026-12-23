@@ -1,5 +1,30 @@
+/** Roles in a company (RYDO Share and Enterprise). The company Employees screen offers only these. */
 export const ORG_ROLES = ['ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT', 'RIDER', 'DRIVER'] as const;
-export type OrgRoleName = (typeof ORG_ROLES)[number];
+/** Roles in a school or college (RYDO Campus). ORG_ADMIN is also the institute admin. */
+export const CAMPUS_ROLES = ['TRANSPORT_INCHARGE', 'PRINCIPAL', 'FRONT_OFFICE', 'ACCOUNTS', 'BUS_DRIVER', 'ATTENDANT', 'PARENT', 'STUDENT'] as const;
+export type CampusRoleName = (typeof CAMPUS_ROLES)[number];
+export type OrgRoleName = (typeof ORG_ROLES)[number] | CampusRoleName;
+
+/** Plain-English names for every role, for web and mobile. */
+export const ROLE_LABELS: Record<OrgRoleName, string> = {
+  ORG_ADMIN: 'Org Admin',
+  HR_ADMIN: 'HR Admin',
+  OPS_ADMIN: 'Ops Admin',
+  SUPPORT_AGENT: 'Support',
+  RIDER: 'Rider',
+  DRIVER: 'Driver',
+  TRANSPORT_INCHARGE: 'Transport In-charge',
+  PRINCIPAL: 'Principal',
+  FRONT_OFFICE: 'Front Office',
+  ACCOUNTS: 'Accounts',
+  BUS_DRIVER: 'Bus Driver',
+  ATTENDANT: 'Attendant',
+  PARENT: 'Parent',
+  STUDENT: 'Student',
+};
+
+/** Campus office roles that use the web console. */
+export const CAMPUS_OFFICE_ROLES: OrgRoleName[] = ['ORG_ADMIN', 'TRANSPORT_INCHARGE', 'PRINCIPAL', 'FRONT_OFFICE', 'ACCOUNTS'];
 
 /** Roles that may use the web admin app. */
 export const ADMIN_ROLES: OrgRoleName[] = ['ORG_ADMIN', 'HR_ADMIN', 'OPS_ADMIN', 'SUPPORT_AGENT'];

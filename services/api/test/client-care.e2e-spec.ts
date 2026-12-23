@@ -168,6 +168,38 @@ describe('Super admin: client care', () => {
       expect(to(email).length).toBe(n + 1);
       await api(app).post(`${base}/organizations/${w.org}/report`).set(w.as('boss')).expect(403);
     });
+
+    it('shows and downloads the report for a month the Super admin picks; RYDO only', async () => {
+      const now = new Date();
+      const ym = (y: number, m: number) => new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
+      const thisMonth = ym(now.getUTCFullYear(), now.getUTCMonth());
+      const earlier = ym(now.getUTCFullYear(), now.getUTCMonth() - 3);
+      const next = ym(now.getUTCFullYear(), now.getUTCMonth() + 1);
+
+      const r = (await api(app).get(`${base}/organizations/${w.org}/report?month=${earlier}`).set(root).expect(200)).body.data;
+      expect(r.month).toBe(earlier);
+      expect(r.employees).toBeGreaterThan(0);
+      expect((await api(app).get(`${base}/organizations/${w.org}/report?month=${thisMonth}`).set(root).expect(200)).body.data.month).toBe(thisMonth);
+      await api(app).get(`${base}/organizations/${w.org}/report?month=${next}`).set(root).expect(400);
+      await api(app).get(`${base}/organizations/${w.org}/report?month=2026-13`).set(root).expect(400);
+
+      const file = await api(app).get(`${base}/organizations/${w.org}/report.csv?month=${earlier}`).set(root).expect(200);
+      expect(file.headers['content-type']).toMatch(/text\/csv/);
+      expect(file.headers['content-disposition']).toContain(`-rydo-report-${earlier}.csv`);
+      const label = new Date(`${earlier}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      expect(file.text).toContain('"RYDO monthly report"');
+      expect(file.text).toContain(`"Month","${label}"`);
+      expect(file.text).toMatch(/"PEOPLE","Number"[\s\S]*"RIDES","Number"[\s\S]*"COMPANY ISSUES","Number"/);
+      expect(file.text).toMatch(/"Employees on RYDO \(today\)","\d+"/);
+      expect(await prisma.auditLog.count({ where: { organizationId: w.org, action: 'REPORT_EXPORTED', entityId: `monthly-${earlier}` } })).toBe(1);
+      await api(app).get(`${base}/organizations/${w.org}/report.csv?month=${next}`).set(root).expect(400);
+
+      // Not RYDO: an org admin cannot read or download any company's report, not even their own or another company's.
+      await api(app).get(`${base}/organizations/${w.org}/report?month=${earlier}`).set(w.as('boss')).expect(403);
+      await api(app).get(`${base}/organizations/${w.org}/report.csv`).set(w.as('boss')).expect(403);
+      await api(app).get(`${base}/organizations/${w.org}/report.csv`).set(w.as('outsider', w.other)).expect(403);
+      await api(app).get(`${base}/organizations/00000000-0000-4000-8000-000000000000/report.csv`).set(root).expect(404);
+    });
   });
 
   describe('messages to org admins', () => {

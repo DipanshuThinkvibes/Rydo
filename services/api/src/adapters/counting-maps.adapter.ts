@@ -43,4 +43,5 @@ export class CountingMapsAdapter implements MapsAdapter {
     this.usage.hit(this.provider, 'routes');
     return this.inner.route(origin, destination, stops);
   }
+
 }

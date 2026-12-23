@@ -21,7 +21,7 @@ export const DEFAULT_ORG_FEATURES: OrgFeatures = orgFeaturesSchema.parse({});
 export const ORG_FEATURE_INFO: Record<keyof OrgFeatures, { label: string; hint: string; module?: boolean; soon?: boolean }> = {
   share: { label: 'RYDO Share', hint: 'Carpool between colleagues', module: true },
   enterprise: { label: 'RYDO Enterprise', hint: 'Company cabs and shuttles', module: true, soon: true },
-  campus: { label: 'RYDO Campus', hint: 'School and college buses', module: true, soon: true },
+  campus: { label: 'RYDO Campus', hint: 'School and college buses', module: true },
   womenOnly: { label: 'Women-only rides', hint: 'Drivers can offer rides for women only' },
   autoAcceptTeam: { label: 'Auto-accept my team', hint: 'Drivers can auto-accept riders from their department' },
   costShare: { label: 'Cost-share estimate', hint: 'Show riders an estimated share of fuel cost' },};
@@ -78,6 +78,8 @@ export type OnboardingForm = z.infer<typeof onboardingFormSchema>;
 
 /** One-step client onboarding: company, contact, first admin, offices, rules, features. */
 export const clientSetupSchema = z.object({
+  /** Company (Share, Enterprise) or school / college (Campus only). */
+  kind: z.enum(['COMPANY', 'SCHOOL', 'COLLEGE']).default('COMPANY'),
   company: createOrgSchema.extend({ timezone: z.string().trim().min(3).max(60).default('Asia/Kolkata') }),
   contact: z.object({ name: z.string().trim().min(1).max(100), email: z.string().trim().toLowerCase().email(), phone: phone.optional() }),
   admin: z.object({
@@ -146,7 +148,7 @@ export type LicenseState = 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' | 'SUSPENDED' | 'R
 export const LICENSE_INFO: Record<LicenseProduct, { label: string; hint: string; feature: keyof OrgFeatures; soon?: boolean }> = {
   SHARE: { label: 'RYDO Share', hint: 'Carpool between colleagues: find, offer and book rides', feature: 'share' },
   ENTERPRISE: { label: 'RYDO Enterprise', hint: 'Company cabs and shuttles', feature: 'enterprise', soon: true },
-  CAMPUS: { label: 'RYDO Campus', hint: 'School and college buses', feature: 'campus', soon: true },
+  CAMPUS: { label: 'RYDO Campus', hint: 'School and college buses', feature: 'campus' },
 };
 
 /** What each licence gives the company's people, shown to the client's Org admin. */
@@ -202,6 +204,9 @@ export const licenseIssueSchema = z.object({
   startsAt: day.optional(),
   expiresAt: day.nullable(),
   notes: z.string().trim().max(300).optional(),
+  /** What the licence counts (Campus: students and buses). null = no limit; left out = unchanged. */
+  seatLimit: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  vehicleLimit: z.number().int().min(0).max(100_000).nullable().optional(),
 });
 export type LicenseIssue = z.infer<typeof licenseIssueSchema>;
 export const licenseReasonSchema = z.object({ reason: z.string().trim().min(5, 'Give a short reason (at least 5 characters).').max(300) });
@@ -351,6 +356,15 @@ export const broadcastSchema = z
   })
   .refine((b) => b.audience === 'ALL' || b.organizationIds.length > 0, { path: ['organizationIds'], message: 'Pick at least one client.' });
 export type Broadcast = z.infer<typeof broadcastSchema>;
+
+/** Monthly report for one client: which calendar month (YYYY-MM). Left out: last month. */
+export const reportMonthSchema = z.object({
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Pick a month (YYYY-MM).')
+    .optional(),
+});
+export type ReportMonth = z.infer<typeof reportMonthSchema>;
 
 /** Deleting a client: type its exact name to confirm. */
 export const deleteClientSchema = z.object({ confirmName: z.string().trim().min(1) });

@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ClientType } from '@prisma/client';
-import type { AuthResult, GoogleAuth, OtpVerify, PasswordLogin, PasswordReset } from '@rydo/shared';
+import type { AuthResult, GoogleAuth, OtpVerify, PasswordLogin, PasswordReset, PhoneOtpVerify } from '@rydo/shared';
 import { GOOGLE_IDENTITY, type GoogleIdentityAdapter } from '../adapters/google-identity.adapter';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppError } from '../common/app-error';
@@ -12,6 +12,7 @@ import { DUMMY_HASH, hashPassword, verifyPassword } from './password';
 const domainOf = (email: string) => email.split('@')[1];
 const nameFromEmail = (email: string) =>
   email.split('@')[0].split(/[._-]+/).filter(Boolean).map((p) => p[0].toUpperCase() + p.slice(1)).join(' ');
+const normalizePhone = (phone: string) => phone.replace(/\D/g, '');
 
 @Injectable()
 export class AuthService {
@@ -46,6 +47,13 @@ export class AuthService {
   async requestCode(email: string) {
     await this.checkEmail(email);
     await this.otp.send(email);
+  }
+
+  async requestPhoneCode(phone: string) {
+    const normalized = normalizePhone(phone);
+    const parent = await this.prisma.user.findFirst({ where: { phone: normalized, memberships: { some: { status: 'ACTIVE', roles: { some: { role: 'PARENT' } } } } } });
+    if (!parent) throw new AppError('NOT_FOUND', 'This mobile number does not have parent access on RYDO Campus.', 404);
+    await this.otp.sendPhone(normalized, 'Your RYDO Campus login code is {{code}}. It expires in 10 minutes.');
   }
 
   /** Email + password. One vague error for every failure so nobody can probe which emails exist. */
@@ -84,6 +92,16 @@ export class AuthService {
     // First sign-in from a company domain: join that company and wait for HR approval.
     await this.joinCompanyIfNew(user.id, dto.email);
 
+    const tokens = await this.tokens.issue(user.id, dto.client as ClientType, userAgent);
+    return { ...(await this.me.summary(user.id)), accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
+  }
+
+  async verifyPhoneCode(dto: PhoneOtpVerify, userAgent?: string): Promise<AuthResult> {
+    const phone = normalizePhone(dto.phone);
+    await this.otp.verifyPhone(phone, dto.code);
+    const user = await this.prisma.user.findFirst({ where: { phone, memberships: { some: { status: 'ACTIVE', roles: { some: { role: 'PARENT' } } } } } });
+    if (!user) throw new AppError('FORBIDDEN', 'This mobile number no longer has parent access on RYDO Campus.', 403);
+    if (user.status === 'DISABLED') throw new AppError('FORBIDDEN', 'This account is disabled.', 403);
     const tokens = await this.tokens.issue(user.id, dto.client as ClientType, userAgent);
     return { ...(await this.me.summary(user.id)), accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
   }

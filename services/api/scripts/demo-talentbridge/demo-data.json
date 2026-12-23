@@ -1,0 +1,19 @@
+{
+  "company": "Talent Bridge",
+  "organizationId": "df5577d9-a6d8-4de1-af1e-ae5d94dedf48",
+  "createdUserIds": [
+    "3f457f3b-770c-4e93-8ec3-cc6fd09a5ab3",
+    "c1889ac5-a443-43c4-a5ff-c0a2966a3fae",
+    "d5c5a3ef-8913-4f41-9527-651ebc6e16af",
+    "3bf3aace-6ed2-451c-b10b-5c9cc0eb3520",
+    "37ff621c-7693-434e-88ff-97a8f88a041b"
+  ],
+  "addedAt": "2026-12-07T09:24:25.278Z",
+  "photoKeys": [
+    "users/3f457f3b-770c-4e93-8ec3-cc6fd09a5ab3/photo-demo.svg",
+    "users/c1889ac5-a443-43c4-a5ff-c0a2966a3fae/photo-demo.svg",
+    "users/d5c5a3ef-8913-4f41-9527-651ebc6e16af/photo-demo.svg",
+    "users/3bf3aace-6ed2-451c-b10b-5c9cc0eb3520/photo-demo.svg",
+    "users/37ff621c-7693-434e-88ff-97a8f88a041b/photo-demo.svg"
+  ]
+}

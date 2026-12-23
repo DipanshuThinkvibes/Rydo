@@ -67,6 +67,22 @@ enum OrgRole {
   SUPPORT_AGENT // the company's support team (issues, safety reports, feedback); HR covers while nobody has it
   RIDER
   DRIVER
+  // RYDO Campus (schools and colleges)
+  TRANSPORT_INCHARGE // runs routes, buses, staff and students
+  PRINCIPAL          // sees everything, changes nothing
+  FRONT_OFFICE       // students and parent access
+  ACCOUNTS           // transport fees (add-on)
+  BUS_DRIVER         // drives a school bus (not a carpool DRIVER)
+  ATTENDANT          // marks boarding and hands children over
+  PARENT
+  STUDENT            // college students with a bus pass
+}
+
+/// What kind of client this is. A company can hold Share and Enterprise; a school or college only Campus (owner, 2026-12-09).
+enum OrgKind {
+  COMPANY
+  SCHOOL
+  COLLEGE
 }
 
 enum ClientType {
@@ -237,6 +253,9 @@ model Organization {
   // Set by RYDO (platform owner), never by the client: modules and feature switches. Defaults in @rydo/shared.
   features     Json         @default("{}")
   maxEmployees Int?         @map("max_employees") // seat limit from the client's plan; null = no limit
+  kind         OrgKind      @default(COMPANY)
+  /// RYDO Campus rules set by the institute: { handoverCodeUpToClass, maxRideMinutes, alertStopsBefore, goLiveAt }. Defaults in @rydo/shared.
+  campusSettings Json       @default("{}") @map("campus_settings")
   contactName  String?      @map("contact_name")
   contactEmail String?      @map("contact_email")
   contactPhone String?      @map("contact_phone")
@@ -255,6 +274,12 @@ model Organization {
   memberships   Membership[]
   licenses      License[]
   supportGrants SupportGrant[]
+  campusBuses    CampusBus[]
+  campusStaff    CampusStaff[]
+  campusRoutes   CampusRoute[]
+  students       Student[]
+  campusHolidays CampusHoliday[]
+  campusDutyChanges CampusDutyChange[]
   companyIssues CompanyIssue[]
   invoices      Invoice[]
 
@@ -286,6 +311,11 @@ model License {
   statusReason   String?        @map("status_reason")
   // Last end-date reminder sent (days before: 30, 7 or 1). Cleared when the end date changes.
   remindedDays   Int?           @map("reminded_days")
+  /// What the licence counts. Campus: students (seatLimit) and buses (vehicleLimit). null = no limit.
+  seatLimit      Int?           @map("seat_limit")
+  vehicleLimit   Int?           @map("vehicle_limit")
+  /// Paid extras on the licence. Campus: FEES, SMS, RFID (see CAMPUS_ADD_ONS in @rydo/shared).
+  addOns         String[]       @default([]) @map("add_ons")
   issuedById     String?        @map("issued_by_id") @db.Uuid
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz
@@ -329,11 +359,13 @@ model Department {
 // ───────────────────────── Identity & access ─────────────────────────
 
 model User {
-  id                String     @id @default(uuid()) @db.Uuid
-  email             String     @unique @db.Citext
-  name              String
-  phone             String? // never shown to other users; masked calls only
-  photoKey          String?    @map("photo_key")
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique @db.Citext
+  name         String
+  phone        String?                                // never shown to other users; masked calls only
+  /// A second number the person adds in their profile (optional, private). The sign-up phone above is fixed.
+  additionalPhone String?  @map("additional_phone")
+  photoKey     String?    @map("photo_key")
   /// Set when the person proved they own this email (email code or Google). Null = not verified yet.
   emailVerifiedAt   DateTime?  @map("email_verified_at") @db.Timestamptz
   // { emailUpdates, pushUpdates }: both default to on. Safety and account alerts ignore these.
@@ -375,7 +407,8 @@ model PlatformAdmin {
 
 model OtpCode {
   id         String    @id @default(uuid()) @db.Uuid
-  email      String    @db.Citext
+  email      String?   @db.Citext
+  phone      String?
   codeHash   String    @map("code_hash")
   expiresAt  DateTime  @map("expires_at") @db.Timestamptz
   attempts   Int       @default(0)
@@ -383,6 +416,7 @@ model OtpCode {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([email, createdAt])
+  @@index([phone, createdAt])
   @@map("otp_codes")
 }
 
@@ -584,6 +618,10 @@ model Document {
   reviewedById    String?        @map("reviewed_by_id") @db.Uuid
   reviewedAt      DateTime?      @map("reviewed_at") @db.Timestamptz
   rejectReason    String?        @map("reject_reason")
+  // Government records check (licence, RC, insurance); null for photos or before the check ran.
+  checkStatus     DocumentCheckStatus? @map("check_status")
+  checkNotes      String[]       @default([]) @map("check_notes")
+  checkedAt       DateTime?      @map("checked_at") @db.Timestamptz
   createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz
 
   driver  DriverProfile @relation(fields: [driverProfileId], references: [id])
@@ -726,7 +764,8 @@ model Booking {
   status            BookingStatus                        @default(CONFIRMED)
   boardedAt         DateTime?                            @map("boarded_at") @db.Timestamptz
   cancelledAt       DateTime?                            @map("cancelled_at") @db.Timestamptz
-  lateCancel        Boolean                              @default(false) @map("late_cancel") // inside the free-cancel window
+  lateCancel        Boolean                              @default(false) @map("late_cancel")   // inside the free-cancel window
+  cancelReason      String?                              @map("cancel_reason") @db.VarChar(200)   // why the rider cancelled
   costShareEst      Decimal?                             @map("cost_share_est") @db.Decimal(10, 2) // estimate only in Release 1
   createdAt         DateTime                             @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime                             @updatedAt @map("updated_at") @db.Timestamptz
@@ -1124,7 +1163,19 @@ model TripShare {
 enum CarType {
   HATCHBACK
   SEDAN
+  COMPACT_SUV
   SUV
+  MUV
+  LUXURY
+  OTHER
+}
+
+/// Result of checking a paper against government records (Sarathi / Vahan) through the DOCUMENT_CHECK adapter.
+enum DocumentCheckStatus {
+  PASSED
+  WARNING
+  FAILED
+  UNAVAILABLE
 }
 
 enum FeedbackCategory {
@@ -1343,4 +1394,246 @@ model CalendarEntry {
   @@unique([membershipId, rideId])
   @@index([organizationId])
   @@map("calendar_entries")
+}
+
+// ───────────────────────── RYDO Campus (school and college buses) ─────────────────────────
+// Phase 1 "Set up the institute": buses, staff, routes and stops, students, parent access, holidays.
+// Trips, GPS and boarding marks (Phase 2) will reuse rides / vehicle_locations / ride_events, as RYDO Share does.
+
+enum CampusStaffKind {
+  DRIVER
+  ATTENDANT
+}
+
+enum PoliceCheck {
+  PENDING
+  VERIFIED
+  FAILED
+}
+
+enum StudentTransport {
+  ACTIVE
+  STOPPED // transport stopped: parents lose access to the bus
+}
+
+enum GuardianLinkStatus {
+  INVITED  // the school sent the invite; the parent has not signed in yet
+  PENDING  // signed in, waiting for the school to approve
+  APPROVED
+  REMOVED
+}
+
+/// A school bus. Kept apart from carpool `vehicles`, which belong to an employee driver and hold at most 6 seats.
+model CampusBus {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  number         String                                   // what the school calls it, e.g. "Bus 7"
+  plateNumber    String    @map("plate_number")
+  seats          Int                                      // student seats; CHECK 1..100
+  hasCctv        Boolean   @default(false) @map("has_cctv")
+  hasGps         Boolean   @default(false) @map("has_gps")
+  gpsDeviceId    String?   @map("gps_device_id")
+  gpsToken       String?   @map("gps_token")
+  gpsLastLat     Float?    @map("gps_last_lat")
+  gpsLastLng     Float?    @map("gps_last_lng")
+  gpsSpeedKph    Float?    @map("gps_speed_kph")
+  gpsHeading     Float?    @map("gps_heading")
+  gpsLastSeenAt  DateTime? @map("gps_last_seen_at") @db.Timestamptz
+  inWorkshop     Boolean   @default(false) @map("in_workshop")
+  fitnessUntil   DateTime? @map("fitness_until") @db.Date
+  insuranceUntil DateTime? @map("insurance_until") @db.Date
+  permitUntil    DateTime? @map("permit_until") @db.Date
+  pucUntil       DateTime? @map("puc_until") @db.Date
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  routes       CampusRoute[]
+  coverDuties  CampusDutyChange[]
+
+  @@unique([organizationId, plateNumber])
+  @@map("campus_buses")
+}
+
+/// A bus driver or attendant. A record first; gets an app sign-in (membership with BUS_DRIVER / ATTENDANT) when an email is given.
+model CampusStaff {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  kind           CampusStaffKind
+  name           String
+  phone          String
+  email          String?         @db.Citext
+  membershipId   String?         @unique @map("membership_id") @db.Uuid
+  policeCheck    PoliceCheck     @default(PENDING) @map("police_check")
+  idProofType    String?         @map("id_proof_type")
+  idProofNumber  String?         @map("id_proof_number")
+  idProofKey     String?         @map("id_proof_key")
+  licenceNumber  String?         @map("licence_number")  // drivers
+  licenceUntil   DateTime?       @map("licence_until") @db.Date
+  onLeaveFrom    DateTime?       @map("on_leave_from") @db.Date
+  onLeaveUntil   DateTime?       @map("on_leave_until") @db.Date
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization  Organization  @relation(fields: [organizationId], references: [id])
+  drivingRoutes CampusRoute[] @relation("RouteDriver")
+  attendRoutes  CampusRoute[] @relation("RouteAttendant")
+  coverDriving  CampusDutyChange[] @relation("CoverDriver")
+  coverAttending CampusDutyChange[] @relation("CoverAttendant")
+
+  @@index([organizationId, kind])
+  @@map("campus_staff")
+}
+
+/// A bus route with its regular crew. Morning order is the stop order; the afternoon order is the reverse.
+model CampusRoute {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String                                   // e.g. "Route 7 Vaishali Nagar"
+  busId          String?   @map("bus_id") @db.Uuid
+  driverId       String?   @map("driver_id") @db.Uuid
+  attendantId    String?   @map("attendant_id") @db.Uuid
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization      @relation(fields: [organizationId], references: [id])
+  bus          CampusBus?        @relation(fields: [busId], references: [id])
+  driver       CampusStaff?      @relation("RouteDriver", fields: [driverId], references: [id])
+  attendant    CampusStaff?      @relation("RouteAttendant", fields: [attendantId], references: [id])
+  stops        CampusRouteStop[]
+  dutyChanges  CampusDutyChange[]
+
+  @@unique([organizationId, name])
+  @@map("campus_routes")
+}
+
+model CampusRouteStop {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  routeId        String   @map("route_id") @db.Uuid
+  position       Int                                      // 1 = first pickup in the morning
+  name           String
+  landmark       String?
+  lat            Float
+  lng            Float
+  pickupTime     String   @map("pickup_time")              // "07:05" (morning)
+  dropTime       String   @map("drop_time")                // "14:20" (afternoon)
+  monthlyFee     Int?     @map("monthly_fee")              // rupees; used by the Fees add-on
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  route    CampusRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  students Student[]
+
+  @@index([routeId, position])
+  @@map("campus_route_stops")
+}
+
+/// A school student is a record, not an app user; parents sign in. College students may also sign in (Phase 3).
+model Student {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  admissionNo    String           @map("admission_no")
+  name           String
+  className      String           @map("class_name")       // "LKG", "4", "B.Tech 2"
+  section        String?
+  stopId         String?          @map("stop_id") @db.Uuid
+  transport      StudentTransport @default(ACTIVE)
+  staffNote      String?          @map("staff_note")       // for the attendant, e.g. "inhaler in bag"
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization     @relation(fields: [organizationId], references: [id])
+  stop         CampusRouteStop? @relation(fields: [stopId], references: [id])
+  guardians    GuardianLink[]
+  pickups      PickupPerson[]
+
+  @@unique([organizationId, admissionNo])
+  @@index([organizationId, stopId])
+  @@map("students")
+}
+
+/// A parent's access to one child. Only the institute links a parent to a child.
+model GuardianLink {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  studentId      String             @map("student_id") @db.Uuid
+  name           String
+  relation       String                                    // Mother, Father, Guardian
+  email          String             @db.Citext
+  phone          String?
+  membershipId   String?            @map("membership_id") @db.Uuid
+  isPrimary      Boolean            @default(false) @map("is_primary")
+  status         GuardianLinkStatus @default(INVITED)
+  invitedAt      DateTime           @default(now()) @map("invited_at") @db.Timestamptz
+  decidedAt      DateTime?          @map("decided_at") @db.Timestamptz
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, email])
+  @@index([organizationId, status])
+  @@map("guardian_links")
+}
+
+/// Someone allowed to receive the child at the stop (besides the parents). Needs school approval.
+model PickupPerson {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  studentId      String   @map("student_id") @db.Uuid
+  name           String
+  relation       String
+  phone          String
+  approved       Boolean  @default(false)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("pickup_persons")
+}
+
+/// No trips are created on a holiday.
+model CampusHoliday {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  date           DateTime @db.Date
+  name           String
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, date])
+  @@map("campus_holidays")
+}
+
+enum CampusCoverReason {
+  LEAVE     // the regular driver or attendant is away
+  BREAKDOWN // the regular bus is off the road
+  OTHER
+}
+
+/// W-05 Duty roster: a one-day change to a route's crew (leave or breakdown). A null field keeps the regular one.
+model CampusDutyChange {
+  id              String            @id @default(uuid()) @db.Uuid
+  organizationId  String            @map("organization_id") @db.Uuid
+  routeId         String            @map("route_id") @db.Uuid
+  date            DateTime          @db.Date
+  busId           String?           @map("bus_id") @db.Uuid
+  driverId        String?           @map("driver_id") @db.Uuid
+  attendantId     String?           @map("attendant_id") @db.Uuid
+  reason          CampusCoverReason
+  note            String?
+  createdByUserId String?           @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  route        CampusRoute  @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  bus          CampusBus?   @relation(fields: [busId], references: [id], onDelete: SetNull)
+  driver       CampusStaff? @relation("CoverDriver", fields: [driverId], references: [id], onDelete: SetNull)
+  attendant    CampusStaff? @relation("CoverAttendant", fields: [attendantId], references: [id], onDelete: SetNull)
+
+  @@unique([routeId, date])
+  @@index([organizationId, date])
+  @@map("campus_duty_changes")
 }

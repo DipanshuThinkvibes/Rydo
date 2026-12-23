@@ -28,6 +28,7 @@ export class SettingsController {
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: auth.userId }, select: { notificationPrefs: true } });
     const next = { ...notificationPrefs(u.notificationPrefs), ...b.notifications };
     await this.prisma.user.update({ where: { id: auth.userId }, data: { notificationPrefs: next } });
+    await this.audit.logForUser(auth.userId, { action: 'NOTIFICATION_SETTINGS_CHANGED', after: b.notifications });
     return { data: { notifications: next } };
   }
 
