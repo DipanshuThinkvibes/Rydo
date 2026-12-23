@@ -5,16 +5,16 @@ import { z } from 'zod';
 const blankToUndefined = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
 
 export const COMPANY_SIZES = ['1-50', '51-200', '201-1000', '1000+'] as const;
-/** NEW → CONTACTED → COMPLETED (talks done: the onboarding form link is emailed) → FORM_RECEIVED → ONBOARDED, or CLOSED. */
+/** NEW → CONTACTED → COMPLETED (shown as "Qualified": the onboarding form link is emailed) → FORM_RECEIVED → ONBOARDED, or CLOSED (shown as "Rejected"). Labels only; stored values stay. */
 export const INQUIRY_STATUSES = ['NEW', 'CONTACTED', 'COMPLETED', 'FORM_RECEIVED', 'ONBOARDED', 'CLOSED'] as const;
 export type InquiryStatusName = (typeof INQUIRY_STATUSES)[number];
 export const INQUIRY_STATUS_LABEL: Record<InquiryStatusName, string> = {
   NEW: 'New',
   CONTACTED: 'Contacted',
-  COMPLETED: 'Completed: form link sent',
+  COMPLETED: 'Qualified: form link sent',
   FORM_RECEIVED: 'Form received',
   ONBOARDED: 'Onboarded',
-  CLOSED: 'Closed',
+  CLOSED: 'Rejected',
 };
 /** How long the emailed onboarding form link works. */
 export const ONBOARDING_LINK_DAYS = 7;

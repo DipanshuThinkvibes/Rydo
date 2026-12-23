@@ -10,9 +10,10 @@ export default function Home() {
   const router = useRouter();
   useEffect(() => {
     if (!me) return;
-    // Schools and colleges: the office opens on the Campus dashboard. Parents and bus staff use the phone apps (Phase 2).
-    if (org && !support && org.organization.kind && org.organization.kind !== "COMPANY") {
-      router.replace(features.campus && can("ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE") ? "/campus" : "/account");
+    // Campus office roles must open the Campus dashboard even when an older API
+    // response does not yet include organization.kind.
+    if (org && !support && features.campus && can("ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE", "ACCOUNTS")) {
+      router.replace("/campus");
       return;
     }
     router.replace(support ? "/employees" : isAdmin ? (can("HR_ADMIN", "ORG_ADMIN") ? "/employees" : can("OPS_ADMIN") ? "/ops" : "/manage/issues") : org && features.share ? "/dashboard" : me.user.isPlatformAdmin ? "/platform/clients" : me.user.platformRole === "SUPPORT" ? "/platform/reports" : "/account");

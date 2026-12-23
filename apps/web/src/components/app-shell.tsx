@@ -153,7 +153,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ? { stopped: false, text: `Your company's RYDO Share licence ends in ${Math.max(share.daysLeft, 0)} ${share.daysLeft === 1 ? "day" : "days"}. Contact RYDO to renew it so carpool does not stop.` }
           : null;
   const owner = me.user.platformRole === "SUPER_ADMIN" || (me.user.isPlatformAdmin && !me.user.platformRole);
-  const institute = !!org && !!org.organization.kind && org.organization.kind !== "COMPANY";
+  const institute = !!org && (
+    (!!org.organization.kind && org.organization.kind !== "COMPANY") ||
+    (features.campus && can("ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE", "ACCOUNTS"))
+  );
   const visible = (n: NavItem) => (n.campus ? !!org && !support && features.campus && !!n.roles && can(...n.roles) : institute && !INSTITUTE_PATHS.includes(n.href) ? false : n.ownerOnly ? owner : n.notOwner && owner ? false : n.supportOnly ? me.user.platformRole === "SUPPORT" : n.employee && isAdmin ? false : n.staff && me.user.platformRole ? true : n.platformOnly ? me.user.isPlatformAdmin : n.member && n.roles ? !!org && !support && features.share && can(...n.roles) : n.orgOnly ? !!org && !support : n.member ? !!org && !support && features.share : n.roles ? can(...n.roles) : true);
   const accountGroup = groups[groups.length - 1].items.find((n) => n.children);
   const roleName = isAdmin ? null : can("DRIVER") ? "Driving" : org ? "My rides" : null;

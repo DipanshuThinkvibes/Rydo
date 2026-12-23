@@ -32,6 +32,14 @@ export const ERROR_CODES = [
   'CALENDAR_NOT_CONNECTED',
   'CALENDAR_STATE_INVALID',
   'CALENDAR_DENIED',
+  // Government records did not match a driver document; HR can verify anyway after looking (ignoreFailedChecks).
+  'CHECK_FAILED',
+  // RYDO Campus
+  'PRODUCT_NOT_ALLOWED', // e.g. Campus for a company, Share for a school
+  'NOT_A_CAMPUS',        // a Campus route called in a company
+  'CREW_BLOCKED',        // a bus or person can't go on duty (expired paper, leave, police check...)
+  'ROUTE_FULL',          // more students than bus seats
+  'STOP_IN_USE',         // a stop with students can't be deleted
   'INTERNAL',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

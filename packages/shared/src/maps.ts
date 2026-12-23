@@ -23,6 +23,11 @@ export interface ReverseResult {
   address: string;
 }
 
+/** The mobile app reads only the label of a ReverseResult. */
+export interface ReverseGeocode {
+  label: string | null;
+}
+
 /** Route preview between two points, e.g. while a driver publishes a ride. */
 export const routeQuerySchema = z.object({
   fromLat: z.coerce.number().min(-90).max(90),
