@@ -72,8 +72,8 @@ export default function ReportsPage() {
     : [];
 
   return (
-    <section className="flex max-w-6xl flex-col gap-5">
-      <PageHeader title="Reports and safety" sub="Complaints from every client. When the same person is reported again, they are flagged so you can look closer and block them if needed." />
+    <section className="flex w-full flex-col gap-5">
+      <PageHeader title="Reports and Safety" sub="Complaints from every client. When the same person is reported again, they are flagged so you can look closer and block them if needed." />
       {error && <Notice tone="error">{error}</Notice>}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -82,7 +82,7 @@ export default function ReportsPage() {
           const body = (
             <>
               <p className="text-3xl font-extrabold">{t.n}</p>
-              <p className="text-xs font-bold text-muted">{t.t}</p>
+              <p className="text-sm font-bold text-muted">{t.t}</p>
             </>
           );
           return t.href ? <Link key={t.t} href={t.href} className="rounded-[22px] bg-white p-4 shadow-soft hover:shadow-lift">{body}</Link> : <div key={t.t} className="rounded-[22px] bg-white p-4 shadow-soft">{body}</div>;
@@ -109,7 +109,7 @@ export default function ReportsPage() {
       </div>
 
       {data === null && [0, 1, 2].map((i) => <Skeleton key={i} className="h-24" />)}
-      {data && data.rows.length === 0 && <EmptyState icon="flag" title="No reports">Nothing matches these filters.</EmptyState>}
+      {data && data.rows.length === 0 && <EmptyState icon="flag" title="No Reports">Nothing matches these filters.</EmptyState>}
       {data && data.rows.length > 0 && (
         <ul className="flex flex-col gap-3">
           {data.rows.map((r) => (
@@ -118,10 +118,10 @@ export default function ReportsPage() {
                 <span className="font-extrabold">{label(r.category)}</span>
                 <Badge tone={r.status === "RESOLVED" ? "success" : r.status === "OPEN" ? "warning" : "neutral"}>{label(r.status)}</Badge>
                 <span className="rounded-full bg-surface-2 px-2.5 py-1 text-xs font-extrabold">{r.organization}</span>
-                <span className="ml-auto text-xs text-muted">{fmtWhen(r.createdAt)}</span>
+                <span className="ml-auto text-sm text-muted">{fmtWhen(r.createdAt)}</span>
               </div>
               <p className="text-sm">{r.description}</p>
-              <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
                 Reported by <b className="text-ink">{r.reporter}</b>
                 {r.against && (
                   <>

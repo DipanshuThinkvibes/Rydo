@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { INQUIRY_STATUSES, INQUIRY_STATUS_LABEL, type InquiryStatusName } from "@rydo/shared";
+import type { BadgeTone } from "@/components/ui";
 import { api, RequestError } from "@/lib/api";
 
 export interface Enquiry {
@@ -24,15 +25,17 @@ export interface Enquiry {
   organizationId: string | null;
   formLinkActive: boolean;
 }
-export const ENQUIRY_TONE = { NEW: "warning", CONTACTED: "ink", COMPLETED: "lime", FORM_RECEIVED: "success", ONBOARDED: "success", CLOSED: "neutral" } as const;
+/** Each enquiry status has its own colour: new amber, contacted blue, qualified lime, form received violet, onboarded green, rejected red. */
+export const ENQUIRY_TONE = { NEW: "warning", CONTACTED: "info", COMPLETED: "lime", FORM_RECEIVED: "violet", ONBOARDED: "success", CLOSED: "danger" } as const satisfies Record<string, BadgeTone>;
+/** The coloured edge of an enquiry card, in the same colour as its status. */export const ENQUIRY_EDGE = { NEW: "border-l-[#f59e0b]", CONTACTED: "border-l-[#2563eb]", COMPLETED: "border-l-lime", FORM_RECEIVED: "border-l-[#7c3aed]", ONBOARDED: "border-l-[#16a34a]", CLOSED: "border-l-[#dc2626]" } as const;
 
-/** The status picklist. Choosing "Completed" emails the contact the onboarding form link. */
+/** The status picklist. Choosing "Qualified" emails the contact the onboarding form link. */
 export function StatusPicker({ e, onChanged }: { e: Enquiry; onChanged: (r: Enquiry & { formEmailed?: boolean }) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   async function change(status: InquiryStatusName) {
     if (status === e.status) return;
-    if (status === "COMPLETED" && !confirm(`Mark the talks with ${e.companyName} as completed? We email ${e.workEmail} a link to the onboarding form.`)) return;
+    if (status === "COMPLETED" && !confirm(`Mark ${e.companyName} as qualified? We email ${e.workEmail} a link to the onboarding form.`)) return;
     setBusy(true);
     setErr(undefined);
     try {

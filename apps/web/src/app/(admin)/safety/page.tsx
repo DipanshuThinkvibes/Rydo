@@ -87,8 +87,8 @@ export default function SafetyPage() {
       <PageHeader title="Safety" sub="Emergency contacts, sharing a trip with them, and people you would rather not ride with." />
 
       <Card className="flex flex-col gap-4">
-        <h2 className="text-lg font-extrabold">Emergency contacts <span className="text-sm font-normal text-muted">({contacts.length}/{MAX_EMERGENCY_CONTACTS})</span></h2>
-        {contacts.length === 0 && <EmptyState icon="phone" title="No contacts yet">Add someone who should know when you travel.</EmptyState>}
+        <h2 className="text-lg font-extrabold">Emergency Contacts <span className="text-sm font-normal text-muted">({contacts.length}/{MAX_EMERGENCY_CONTACTS})</span></h2>
+        {contacts.length === 0 && <EmptyState icon="phone" title="No Contacts Yet">Add someone who should know when you travel.</EmptyState>}
         {contacts.map((c) => (
           <div key={c.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface px-4 py-3">
             <span className="min-w-0 flex-1">
@@ -115,7 +115,7 @@ export default function SafetyPage() {
       </Card>
 
       <Card className="flex flex-col gap-4">
-        <h2 className="text-lg font-extrabold">Share a live trip</h2>
+        <h2 className="text-lg font-extrabold">Share a Live Trip</h2>
         <p className="-mt-2 text-sm text-muted">Email the live link of your ride to chosen contacts. The link shows the route, vehicle and position, never phone numbers.</p>
         {bookings.length === 0 ? (
           <p className="text-sm text-muted">You have no confirmed upcoming ride to share.</p>
@@ -144,7 +144,7 @@ export default function SafetyPage() {
       </Card>
 
       <Card className="flex flex-col gap-3">
-        <h2 className="text-lg font-extrabold">Blocked people</h2>
+        <h2 className="text-lg font-extrabold">Blocked People</h2>
         <p className="-mt-1 text-sm text-muted">Blocked colleagues do not appear in your ride search, and you do not appear in theirs. You can also block someone from a chat.</p>
         {blocks.length === 0 && <p className="text-sm text-muted">You have not blocked anyone.</p>}
         {blocks.map((b) => (

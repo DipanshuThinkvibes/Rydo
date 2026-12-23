@@ -10,7 +10,7 @@ export default function About() {
       <Section title="Why RYDO">
         <p>Most office commutes carry one person in a car built for four. Carpooling fixes that, but people hesitate to ride with strangers and companies lack a safe way to organise it. RYDO brings the two together: a carpool that only your own verified colleagues can join, run with your company&apos;s approval.</p>
       </Section>
-      <Section title="How we build it">
+      <Section title="How We Build It">
         <ul>
           <li><b>Company first.</b> Each company has its own private space, managed by its own admins.</li>
           <li><b>Safety by design.</b> Verified drivers, boarding PINs, live trip sharing, SOS and a clear way to report problems.</li>
@@ -18,7 +18,7 @@ export default function About() {
           <li><b>Simple to use.</b> One account on web and mobile, ride or drive, with suggestions that explain themselves.</li>
         </ul>
       </Section>
-      <Section title="Who is behind it">
+      <Section title="Who Is Behind It">
         <p>RYDO is a product of Thinkvibes. We run the platform, set up each client company, and support them.</p>
       </Section>
       <p className="flex flex-wrap gap-3">

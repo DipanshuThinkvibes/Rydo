@@ -33,7 +33,7 @@ export interface Highlight {
 }
 const TILE_ICON: Record<string, IconName> = {
   clients: "globe", licences: "badge", reports: "flag", blocked: "ban", employees: "users", waiting: "clock", offices: "building", trips: "ticket",
-  drivers: "badge", paused: "ban", today: "route", issues: "flag", sos: "alert", noshows: "clock", rides: "car", riders: "users", rating: "star", reliability: "shield", co2: "sparkle",
+  drivers: "badge", paused: "ban", today: "route", issues: "flag", sos: "alert", noshows: "clock", rides: "car", riders: "users", rating: "star", upcoming: "calendar",
 };
 
 export interface EmailState {
@@ -53,8 +53,17 @@ export const PERSONA: Record<PersonaKey, { label: string; icon: IconName; band: 
   SUPPORT_AGENT: { label: "Company support", icon: "chat", band: "from-[#FFEDD5]/70 via-lime/20 to-transparent", chip: "bg-[#FFEDD5] text-[#9A3412]", blurb: "You handle your company's support: issues, safety reports and feedback.", accent: "bg-[#FFEDD5] text-[#9A3412]" },
   DRIVER: { label: "Driver", icon: "wheel", band: "from-lime/55 via-lime/20 to-transparent", chip: "bg-lime text-ink", blurb: "You share your seats with colleagues.", accent: "bg-lime text-ink" },
   RIDER: { label: "Rider", icon: "car", band: "from-sky/30 via-lime/15 to-transparent", chip: "bg-surface-2 text-ink", blurb: "You ride to work with colleagues.", accent: "bg-surface-2 text-ink" },
+  // RYDO Campus (schools and colleges)
+  TRANSPORT_INCHARGE: { label: "Transport in-charge", icon: "route", band: "from-lime/55 via-lime/20 to-transparent", chip: "bg-lime text-ink", blurb: "You run the school buses: routes, staff, students and parents.", accent: "bg-lime text-ink" },
+  PRINCIPAL: { label: "Principal", icon: "building", band: "from-sky/35 via-sky/10 to-transparent", chip: "bg-[#dbeafe] text-sky", blurb: "You see how school transport is running.", accent: "bg-[#dbeafe] text-sky" },
+  FRONT_OFFICE: { label: "Front office", icon: "users", band: "from-orange/30 via-orange/10 to-transparent", chip: "bg-[#ffedd5] text-orange", blurb: "You keep students and parent access up to date.", accent: "bg-[#ffedd5] text-orange" },
+  ACCOUNTS: { label: "Accounts", icon: "ticket", band: "from-sky/30 via-lime/15 to-transparent", chip: "bg-surface-2 text-ink", blurb: "You look after transport fees.", accent: "bg-surface-2 text-ink" },
+  BUS_DRIVER: { label: "Bus driver", icon: "wheel", band: "from-lime/55 via-lime/20 to-transparent", chip: "bg-lime text-ink", blurb: "You drive a school bus.", accent: "bg-lime text-ink" },
+  ATTENDANT: { label: "Bus attendant", icon: "users", band: "from-lime/40 via-lime/15 to-transparent", chip: "bg-lime text-ink", blurb: "You look after the children on the bus.", accent: "bg-lime text-ink" },
+  PARENT: { label: "Parent", icon: "user", band: "from-sky/30 via-lime/15 to-transparent", chip: "bg-surface-2 text-ink", blurb: "You follow your child's school bus.", accent: "bg-surface-2 text-ink" },
+  STUDENT: { label: "Student", icon: "car", band: "from-sky/30 via-lime/15 to-transparent", chip: "bg-surface-2 text-ink", blurb: "You travel on the college bus.", accent: "bg-surface-2 text-ink" },
 };
-const ORDER: PersonaKey[] = ["OWNER", "SUPPORT", "ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN", "SUPPORT_AGENT", "DRIVER", "RIDER"];
+const ORDER: PersonaKey[] = ["OWNER", "SUPPORT", "ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE", "ACCOUNTS", "HR_ADMIN", "OPS_ADMIN", "SUPPORT_AGENT", "BUS_DRIVER", "ATTENDANT", "PARENT", "STUDENT", "DRIVER", "RIDER"];
 
 /** Which personas this person holds right now, most senior first. */
 export function usePersonas(): PersonaKey[] {
@@ -186,12 +195,7 @@ export function AccountFrame({ children }: { children: React.ReactNode }) {
           <div className="flex flex-col gap-4 px-5 pb-5 sm:px-8 sm:pb-6">
             <div className="-mt-12 flex flex-wrap items-end gap-4 sm:-mt-14">
               <div className="relative rounded-full bg-white p-1.5 shadow-lift">
-                {photoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={photoUrl} alt="Your profile photo" className="h-24 w-24 rounded-full object-cover sm:h-28 sm:w-28" />
-                ) : (
-                  <Avatar name={name || "R"} size={96} />
-                )}
+                <Avatar name={name || "R"} size={96} photoUrl={photoUrl} verified={emailState?.verified ?? me?.user.emailVerified ?? false} />
                 {(
                   <>
                     <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" aria-label="Choose a profile photo" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
@@ -224,20 +228,20 @@ export function AccountFrame({ children }: { children: React.ReactNode }) {
               {profile?.department && <span className="rounded-full bg-surface-2 px-3 py-1 text-xs font-extrabold">{profile.department}</span>}
             </div>
             {persona && <p className="text-sm text-muted">{persona.blurb}</p>}
-            {tiles === null && (org || me?.user.isPlatformAdmin) && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-[74px] animate-pulse rounded-2xl bg-surface" />)}</div>}
+            {tiles === null && (org || me?.user.isPlatformAdmin) && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-[84px] animate-pulse rounded-2xl bg-surface" />)}</div>}
             {tiles && tiles.length > 0 && (
               <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {tiles.map((t) => {
                   const inner = (
                     <>
-                      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${persona?.accent ?? "bg-surface-2"}`}><Icon name={TILE_ICON[t.key] ?? "sparkle"} size={17} /></span>
+                      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${persona?.accent ?? "bg-surface-2"}`}><Icon name={TILE_ICON[t.key] ?? "sparkle"} size={20} /></span>
                       <span className="min-w-0">
-                        <dd className="text-xl font-extrabold leading-tight tabular-nums">{t.value}</dd>
-                        <dt className="truncate text-[11px] font-bold text-muted">{t.label}</dt>
+                        <dd className="text-2xl font-extrabold leading-tight tabular-nums">{t.value}</dd>
+                        <dt className="text-sm font-extrabold capitalize leading-snug text-ink/75">{t.label}</dt>
                       </span>
                     </>
                   );
-                  const cls = "flex items-center gap-3 rounded-2xl bg-surface p-3";
+                  const cls = "flex items-center gap-3 rounded-2xl bg-surface p-4";
                   return t.href ? <Link key={t.key} href={t.href} className={`${cls} transition-colors hover:bg-surface-2`}>{inner}</Link> : <div key={t.key} className={cls}>{inner}</div>;
                 })}
               </dl>

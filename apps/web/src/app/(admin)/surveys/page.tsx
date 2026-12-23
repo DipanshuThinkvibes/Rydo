@@ -74,7 +74,7 @@ export default function SurveysPage() {
   return (
     <section className="flex max-w-3xl flex-col gap-5">
       <PageHeader title="Surveys" sub="A minute of your time helps improve commuting at your company. Answers are anonymous in the results." />
-      {items?.length === 0 && <EmptyState icon="clipboard" title="No open surveys">When your company sends one, you will get a notification.</EmptyState>}
+      {items?.length === 0 && <EmptyState icon="clipboard" title="No Open Surveys">When your company sends one, you will get a notification.</EmptyState>}
       {items?.map((s) => (
         <Card key={s.id}>
           <div className="flex flex-wrap items-center gap-2">

@@ -46,7 +46,7 @@ export function PhotoGate({ name, onDone, onSignOut }: { name: string; onDone: (
     <div className="mx-auto flex max-w-xl flex-col gap-5">
       <div className="flex flex-col items-center gap-3 rounded-[28px] bg-white p-7 text-center shadow-soft">
         <Avatar name={name || "R"} size={96} />
-        <h1 className="text-2xl font-extrabold">Add your profile photo</h1>
+        <h1 className="text-2xl font-extrabold">Add Your Profile Photo</h1>
         <p className="text-muted">Everyone on RYDO has a photo. Drivers check riders against it, and riders check drivers, so everyone gets into the right car. You cannot ride or drive without one.</p>
       </div>
 

@@ -85,7 +85,7 @@ export default function CompanyPage() {
   };
 
   return (
-    <section className="flex max-w-3xl flex-col gap-5">
+    <section className="flex w-full flex-col gap-5">
       <PageHeader title="Company" sub={editable ? "Your company's details and ride rules. Changes apply to new rides." : "Only Org Admins can change these."} />
       <form onSubmit={save} className="flex flex-col gap-5">
         <Card className="flex flex-col gap-4">
@@ -96,7 +96,7 @@ export default function CompanyPage() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={company.logoUrl} alt={`${company.name} logo`} className="h-full w-full object-contain" />
               ) : (
-                <span className="text-xs font-bold text-muted">No logo</span>
+                <span className="text-sm font-bold text-muted">No logo</span>
               )}
             </span>
             {editable && (
@@ -105,15 +105,15 @@ export default function CompanyPage() {
                 <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busy} onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])} />
               </label>
             )}
-            <span className="text-xs text-muted">PNG, JPG or WebP, up to 1 MB.</span>
+            <span className="text-sm text-muted">PNG, JPG or WebP, up to 1 MB.</span>
           </div>
           <Input id="name" label="Company name" value={name} disabled={!editable} onChange={(e) => setName(e.target.value)} error={fields.name} />
           <Input id="domains" label="Employee email domains (comma separated)" value={domains} disabled={!editable} onChange={(e) => setDomains(e.target.value)} error={fields.emailDomains ?? fields["emailDomains.0"]} />
-          <p className="-mt-2 text-xs text-muted">Only people with these email domains can sign up for this company.</p>
+          <p className="-mt-2 text-sm text-muted">Only people with these email domains can sign up for this company.</p>
         </Card>
 
         <Card className="flex flex-col gap-4">
-          <h2 className="text-lg font-extrabold">Ride rules</h2>
+          <h2 className="text-lg font-extrabold">Ride Rules</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             {rules.map((r) => (
               <div key={r.key} className="flex flex-col gap-1.5">
@@ -129,7 +129,7 @@ export default function CompanyPage() {
                   />
                   <span className="text-sm text-muted">{r.unit}</span>
                 </div>
-                {fields[`settings.${r.key}`] ? <span className="text-sm font-semibold text-danger">{fields[`settings.${r.key}`]}</span> : <span className="text-xs text-muted">{r.help}</span>}
+                {fields[`settings.${r.key}`] ? <span className="text-sm font-semibold text-danger">{fields[`settings.${r.key}`]}</span> : <span className="text-sm text-muted">{r.help}</span>}
               </div>
             ))}
           </div>
@@ -156,7 +156,7 @@ export default function CompanyPage() {
               onChange={(e) => setSettings({ ...settings, costPerKmEstimate: e.target.value === "" ? null : Number(e.target.value) })}
               className="h-11 w-32 rounded-2xl border-[1.5px] border-line-strong bg-surface px-3 text-base font-semibold outline-none focus:border-ink focus:bg-white"
             />
-            <span className="text-xs text-muted">Leave empty to hide cost estimates from riders.</span>
+            <span className="text-sm text-muted">Leave empty to hide cost estimates from riders.</span>
           </div>
         </Card>
 

@@ -57,7 +57,7 @@ export function EmergencyContacts() {
         <span aria-hidden="true" className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-lime/20 blur-3xl" />
         <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFEDD5] text-[#9A3412]"><Icon name="phone" size={20} /></span>
         <div className="relative min-w-0 flex-1">
-          <h2 className="flex flex-wrap items-center gap-2 text-lg font-extrabold leading-tight">Emergency contacts <Badge tone="neutral">{list.length} of {MAX_EMERGENCY_CONTACTS}</Badge></h2>
+          <h2 className="flex flex-wrap items-center gap-2 text-lg font-extrabold leading-tight">Emergency Contacts <Badge tone="neutral">{list.length} of {MAX_EMERGENCY_CONTACTS}</Badge></h2>
           <p className="mt-0.5 text-sm text-[#B8C2D6]">We tell them if you press SOS, and you can send them a live link during a ride.</p>
         </div>
         {!showForm && list.length < MAX_EMERGENCY_CONTACTS && <Button variant="lime" className="relative h-10 shrink-0" onClick={() => setOpen(true)}><Icon name="plus" size={16} /> Add contact</Button>}

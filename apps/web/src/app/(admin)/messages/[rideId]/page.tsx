@@ -11,7 +11,13 @@ import { Icon } from "@/components/icons";
 
 interface Thread { riderMembershipId: string; as: "DRIVER" | "RIDER"; with: { membershipId: string; name: string }; unread: number; lastMessage: { body: string; at: string } | null; canSend: boolean; archived: boolean }
 interface Msg { id: string; body: string; mine: boolean; createdAt: string; readAt: string | null }
-interface HistoryMeta { nextBefore: string | null; canSend: boolean; archived: boolean; blocked: boolean }
+interface HistoryMeta { nextBefore: string | null; canSend: boolean; archived: boolean; blocked: boolean; closedReason?: "RIDE_CANCELLED" | "NO_SHOW" | "EXPIRED" | null }
+
+const CLOSED: Record<string, string> = {
+  RIDE_CANCELLED: "This chat is closed because the ride or the seat was cancelled.",
+  NO_SHOW: "This chat is closed because the rider did not turn up.",
+  EXPIRED: "This chat is closed because the ride was more than 3 months ago.",
+};
 
 /** One ride's private chat. Drivers pick a rider on the left; riders only see the driver. New messages arrive live. */
 export default function ChatPage({ params }: { params: Promise<{ rideId: string }> }) {
@@ -136,7 +142,7 @@ export default function ChatPage({ params }: { params: Promise<{ rideId: string 
                 <Button type="submit" loading={busy} disabled={!text.trim()}>Send</Button>
               </form>
             ) : (
-              <p className="border-t border-line p-3 text-center text-sm text-muted">{meta?.blocked ? "You can't message this person." : "This chat is closed. The ride is over or the seat was cancelled."}</p>
+              <p className="border-t border-line p-3 text-center text-sm text-muted">{meta?.blocked ? "You can't message this person." : (meta?.closedReason && CLOSED[meta.closedReason]) || "This chat is closed."}</p>
             )}
           </Card>
         </div>

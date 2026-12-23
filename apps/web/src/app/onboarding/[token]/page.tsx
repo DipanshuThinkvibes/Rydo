@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { api, RequestError } from "@/lib/api";
@@ -11,7 +11,7 @@ import { OnboardingFormFields } from "@/components/onboarding-form";
 interface Info { companyName: string; contactName: string; contactDesignation: string | null; workEmail: string; phone: string | null; companySize: string | null; city: string | null; expiresAt: string }
 
 /** The onboarding form behind the link RYDO emails once the talks are done. One use; it expires. */
-export default function OnboardingPage() {
+function OnboardingContent() {
   const { token } = useParams<{ token: string }>();
   const [info, setInfo] = useState<Info | null>(null);
   const [problem, setProblem] = useState<string>();
@@ -37,13 +37,13 @@ export default function OnboardingPage() {
       <div className="relative mx-auto -mt-16 flex max-w-3xl flex-col gap-5 px-4 pb-16 sm:px-8">
         {problem ? (
           <div className="flex flex-col gap-3 rounded-[22px] bg-white p-6 shadow-soft">
-            <h2 className="text-xl font-extrabold">This link cannot be used</h2>
+            <h2 className="text-xl font-extrabold">This Link Cannot Be Used</h2>
             <Notice tone="error">{problem}</Notice>
           </div>
         ) : done ? (
           <div className="flex flex-col items-center gap-3 rounded-[22px] bg-white p-8 text-center shadow-soft">
             <span className="flex h-16 w-16 items-center justify-center rounded-3xl bg-lime"><Icon name="check" size={30} /></span>
-            <h2 className="text-2xl font-extrabold">Thank you</h2>
+            <h2 className="text-2xl font-extrabold">Thank You</h2>
             <p className="max-w-md text-muted">We received your details. The RYDO team will set up your company and email your first admin when it is ready.</p>
           </div>
         ) : !info ? (
@@ -64,5 +64,13 @@ export default function OnboardingPage() {
         )}
       </div>
     </main>
+  );
+}
+
+export default function OnboardingPage() {
+  return (
+    <Suspense fallback={<main className="min-h-screen bg-surface p-6"><div className="mx-auto max-w-3xl pt-24"><Skeleton className="h-96" /></div></main>}>
+      <OnboardingContent />
+    </Suspense>
   );
 }

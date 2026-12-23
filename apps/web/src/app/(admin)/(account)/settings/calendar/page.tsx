@@ -176,7 +176,7 @@ export default function CalendarSettingsPage() {
       </Section>
 
       {v.connected && clashes.length > 0 && (
-        <Section icon="alert" tone="blue" title="Clashes with your calendar" sub="You decide what comes first. Your booking stays either way.">
+        <Section icon="alert" tone="blue" title="Clashes with Your Calendar" sub="You decide what comes first. Your booking stays either way.">
           <ul className="flex flex-col gap-3">
             {clashes.map((r) => (
               <li key={r.rideId} className={`flex flex-col gap-3 rounded-2xl p-4 ${r.state === "CLASH" ? "bg-[#FFEDD5]/60" : "bg-surface"} ${busy === `ride${r.rideId}` ? "opacity-60" : ""}`}>
@@ -201,7 +201,7 @@ export default function CalendarSettingsPage() {
       )}
 
       {v.connected && (
-        <Section icon="route" title="Your rides" sub="The next 14 days. Switch a ride off to keep it out of your calendar.">
+        <Section icon="route" title="Your Rides" sub="The next 14 days. Switch a ride off to keep it out of your calendar.">
           {v.rides.length === 0 ? (
             <p className="text-sm text-muted">No booked seats or rides to drive yet. They show up here as soon as you have one.</p>
           ) : (

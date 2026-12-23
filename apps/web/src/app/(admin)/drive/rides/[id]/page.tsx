@@ -161,7 +161,7 @@ export default function ManageRidePage() {
 
         {open && <div className="flex flex-col gap-3">
           <h2 className="flex items-center gap-3 text-lg font-extrabold">Riders <Seats booked={ride.seatsBooked} total={ride.seatsTotal} /></h2>
-          {ride.riders.length === 0 && <EmptyState icon="users" title="No one booked yet">Riders who match your route will send requests here.</EmptyState>}
+          {ride.riders.length === 0 && <EmptyState icon="users" title="No One Booked Yet">Riders who match your route will send requests here.</EmptyState>}
           {ride.riders.map((r) => (
             <div key={r.bookingId} onMouseEnter={() => setHover(r.bookingId)} onMouseLeave={() => setHover(null)} className="flex animate-rise items-center gap-3 rounded-[22px] bg-white p-4 shadow-soft transition-shadow hover:shadow-lift">
               <Avatar name={r.name} size={56} photoUrl={r.photoUrl} />

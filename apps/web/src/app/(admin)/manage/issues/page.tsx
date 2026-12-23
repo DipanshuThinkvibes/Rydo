@@ -50,10 +50,10 @@ function IssueCard({ i, onChanged, readOnly }: { i: Issue; onChanged: () => void
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-extrabold">{i.categoryLabel}</span>
         <Badge tone={ISSUE_TONE[i.status]}>{i.status.replace("_", " ").toLowerCase()}</Badge>
-        <span className="ml-auto text-xs text-muted">{fmtWhen(i.createdAt)}</span>
+        <span className="ml-auto text-sm text-muted">{fmtWhen(i.createdAt)}</span>
       </div>
       <p className="text-sm">{i.description}</p>
-      <p className="text-xs text-muted">
+      <p className="text-sm text-muted">
         From <b>{i.reporter.name}</b>
         {i.against && <> about <b>{i.against.name}</b></>}
         {i.ride?.from && <> · ride {i.ride.from} → {i.ride.to}</>}
@@ -114,8 +114,8 @@ export default function ManageIssuesPage() {
 
   const c = meta?.counts;
   return (
-    <section className="flex max-w-4xl flex-col gap-5">
-      <PageHeader title="Issues" sub="Reports from your employees. You are notified of every new one." />
+    <section className="flex w-full flex-col gap-5">
+      <PageHeader title="Employee Issues"sub="Reports from your employees. You are notified of every new one." />
       <Segmented label="Status" value={filter} onChange={setFilter} options={[
         { value: "", label: "All" },
         { value: "OPEN", label: `Open${c ? ` (${c.OPEN})` : ""}` },
@@ -124,7 +124,7 @@ export default function ManageIssuesPage() {
       ]} />
       {error && <Notice tone="error">{error}</Notice>}
       {!items && !error && <Skeleton className="h-28" />}
-      {items?.length === 0 && <EmptyState icon="flag" title="No reports here">Nothing to handle in this view.</EmptyState>}
+      {items?.length === 0 && <EmptyState icon="flag" title="No Reports Here">Nothing to handle in this view.</EmptyState>}
       <div className="flex flex-col gap-3">
         {items?.map((i) => <IssueCard key={i.id} i={i} readOnly={!!support} onChanged={() => load()} />)}
       </div>

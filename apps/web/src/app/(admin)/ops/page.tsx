@@ -159,7 +159,7 @@ export default function OpsRidesPage() {
             const on = d === date;
             return (
               <button key={d} type="button" role="radio" aria-checked={on} onClick={() => { setRides(null); setSelected(null); setDate(d); }} className={`flex h-14 min-w-[72px] shrink-0 flex-col items-center justify-center rounded-2xl border-[1.5px] px-2 transition-all ${on ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink"}`}>
-                <span className={`text-[11px] font-bold ${on ? "text-lime" : "text-muted"}`}>{c.top}</span>
+                <span className={`text-sm font-bold ${on ? "text-lime" : "text-muted"}`}>{c.top}</span>
                 <span className="text-sm font-extrabold">{c.bottom}</span>
               </button>
             );
@@ -201,8 +201,8 @@ export default function OpsRidesPage() {
             <div key={t.k} style={{ animationDelay: `${i * 50}ms` }} className={`flex animate-rise flex-col gap-2 rounded-[22px] p-4 shadow-soft ${t.hot ? "bg-lime" : "bg-white"}`}>
               <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${t.hot ? "bg-ink text-lime" : "bg-surface-2"}`}><Icon name={t.icon} size={18} /></span>
               {rides ? <span className="text-3xl font-extrabold tabular-nums">{t.v}</span> : <Skeleton className="h-9 w-16" />}
-              <span className="text-xs font-bold text-muted">{t.k}</span>
-              {t.sub && <span className="text-xs font-bold text-muted">{t.sub}</span>}
+              <span className="text-base font-extrabold text-ink/80">{t.k}</span>
+              {t.sub && <span className="text-sm font-semibold text-muted">{t.sub}</span>}
             </div>
           ))}
         </div>
@@ -221,7 +221,7 @@ export default function OpsRidesPage() {
         />
 
         {rides === null && [0, 1, 2].map((i) => <Skeleton key={i} className="h-20" />)}
-        {rides !== null && shown.length === 0 && <EmptyState icon="car" title="No rides here">{list.length ? "Try another filter." : "Nobody has published a ride for this day yet."}</EmptyState>}
+        {rides !== null && shown.length === 0 && <EmptyState icon="car" title="No Rides Here">{list.length ? "Try another filter." : "Nobody has published a ride for this day yet."}</EmptyState>}
         <ul className="flex flex-col gap-2">
           {shown.map((r, i) => {
             const open = r.id === selected;
@@ -241,7 +241,7 @@ export default function OpsRidesPage() {
                   <div className="flex items-center gap-4">
                     <span className={`flex h-14 w-16 shrink-0 flex-col items-center justify-center rounded-2xl ${r.direction === "TO_OFFICE" ? "bg-ink text-white" : "bg-surface-2"}`}>
                       <span className="text-base font-extrabold leading-none">{fmtTime(r.departAt).replace(/\s?[ap]m/i, "")}</span>
-                      <span className={`mt-1 text-[10px] font-bold uppercase ${r.direction === "TO_OFFICE" ? "text-lime" : "text-muted"}`}>{fmtTime(r.departAt).slice(-2)}</span>
+                      <span className={`mt-1 text-xs font-bold uppercase ${r.direction === "TO_OFFICE" ? "text-lime" : "text-muted"}`}>{fmtTime(r.departAt).slice(-2)}</span>
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="flex flex-wrap items-center gap-2 font-extrabold">
@@ -265,7 +265,7 @@ export default function OpsRidesPage() {
                       {r.riders.length === 0 && <span className="text-muted">No riders booked yet.</span>}
                       {r.riders.map((p, j) => (
                         <span key={j} className="flex items-center gap-2">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-sky text-[10px] font-extrabold text-white">{initialsOf(p.name)}</span>
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-sky text-xs font-extrabold text-white">{initialsOf(p.name)}</span>
                           <span className="font-bold">{p.name}</span>
                           <span className="truncate text-muted">· {p.pickupLabel}</span>
                           <Badge tone={p.status === "NO_SHOW" ? "warning" : "neutral"}>{p.status.toLowerCase().replace("_", " ")}</Badge>

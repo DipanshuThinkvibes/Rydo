@@ -4,18 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiWithMeta, api } from "@/lib/api";
 import { fmtWhen } from "@/lib/format";
+import { notificationTarget as target, type NotificationItem as Item } from "@/lib/notifications";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
-
-interface Item { id: string; type: string; title: string; body: string; data: { rideId?: string; issueId?: string; surveyId?: string } | null; read: boolean; createdAt: string }
-
-/** Where a notification leads, when it points somewhere. */
-function target(n: Item) {
-  if (n.type === "CHAT_MESSAGE" && n.data?.rideId) return `/messages/${n.data.rideId}`;
-  if (n.type === "SURVEY") return "/surveys";
-  if (n.type === "ISSUE_UPDATE") return "/issues";
-  if (n.type === "ISSUE_REPORTED") return "/manage/issues";
-  return null;
-}
 
 /** The full inbox (the bell in the header shows the latest few). */
 export default function NotificationsPage() {
@@ -29,7 +19,7 @@ export default function NotificationsPage() {
   return (
     <section className="flex max-w-3xl flex-col gap-5">
       <PageHeader title="Notifications" sub={unread ? `${unread} unread` : "You are all caught up"} action={unread ? <Button variant="ghost" onClick={async () => { await api("POST", "/me/notifications/read"); load(); }}>Mark all read</Button> : undefined} />
-      {items?.length === 0 && <EmptyState icon="bell" title="Nothing here yet">Ride requests, chat messages, issue updates and announcements show up here.</EmptyState>}
+      {items?.length === 0 && <EmptyState icon="bell" title="Nothing Here Yet">Ride requests, chat messages, issue updates and announcements show up here.</EmptyState>}
       <div className="flex flex-col gap-3">
         {items?.map((n) => {
           const to = target(n);
@@ -39,11 +29,13 @@ export default function NotificationsPage() {
                 <span className="font-extrabold">{n.title}</span>
                 {!n.read && <Badge tone="lime">new</Badge>}
                 <span className="ml-auto text-xs text-muted">{fmtWhen(n.createdAt)}</span>
+                {to && <span aria-hidden="true" className="text-muted">→</span>}
               </div>
-              <p className="text-sm text-muted">{n.body}</p>
+              <p className="whitespace-pre-line text-sm text-muted">{n.body}</p>
             </Card>
           );
-          return to ? <Link key={n.id} href={to}>{body}</Link> : <div key={n.id}>{body}</div>;
+          // Opening one marks just that one read.
+          return to ? <Link key={n.id} href={to} onClick={() => { if (!n.read) void api("POST", `/me/notifications/${n.id}/read`).catch(() => undefined); }} className="block transition-transform hover:-translate-y-0.5">{body}</Link> : <div key={n.id}>{body}</div>;
         })}
       </div>
     </section>

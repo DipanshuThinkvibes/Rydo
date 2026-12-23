@@ -72,8 +72,8 @@ export default function FeedbackPage() {
         </form>
       </Card>
 
-      <h2 className="text-lg font-extrabold">My feedback</h2>
-      {items?.length === 0 && <EmptyState icon="star" title="Nothing sent yet" />}
+      <h2 className="text-lg font-extrabold">My Feedback</h2>
+      {items?.length === 0 && <EmptyState icon="star" title="Nothing Sent Yet" />}
       <div className="flex flex-col gap-3">
         {items?.map((f) => (
           <Card key={f.id} className="flex flex-col gap-1.5">

@@ -69,7 +69,7 @@ export function Textarea({ label, error, id, hint, ...props }: React.TextareaHTM
   );
 }
 
-const CARD_TONE = { lime: "bg-lime text-ink", blue: "bg-[#DCE6FF] text-[#1E3A8A]", violet: "bg-[#EDE9FE] text-[#5B21B6]", orange: "bg-[#FFEDD5] text-[#9A3412]", neutral: "bg-white/10 text-lime" } as const;
+const CARD_TONE = { lime: "bg-lime text-ink chip-lime", blue: "bg-[#DCE6FF] text-[#1E3A8A]", violet: "bg-[#EDE9FE] text-[#5B21B6]", orange: "bg-[#FFEDD5] text-[#9A3412]", neutral: "bg-white/10 text-lime" } as const;
 
 /**
  * A white card. Give it a title (and an icon) and it gets the dark header band used across RYDO;
@@ -83,8 +83,8 @@ export function Card({ children, className = "", title, sub, icon, tone = "neutr
         <span aria-hidden="true" className="pointer-events-none absolute -right-10 -top-14 h-32 w-32 rounded-full bg-lime/20 blur-3xl" />
         {icon && <span className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${CARD_TONE[tone]}`}><Icon name={icon} size={18} /></span>}
         <div className="relative min-w-0 flex-1">
-          <h2 className="flex flex-wrap items-center gap-2 text-base font-extrabold leading-tight">{title}</h2>
-          {sub && <p className="mt-0.5 text-xs text-[#B8C2D6]">{sub}</p>}
+          <h2 className="flex flex-wrap items-center gap-2 text-lg font-extrabold leading-tight">{title}</h2>
+          {sub && <p className="mt-1 text-sm font-semibold text-[#C7D0E0]">{sub}</p>}
         </div>
         {aside && <div className="relative">{aside}</div>}
       </div>
@@ -124,23 +124,40 @@ export function Notice({ tone, children, onClose }: { tone: "error" | "ok"; chil
   );
 }
 
-export function Badge({ tone, children, dot = false }: { tone: "success" | "warning" | "neutral" | "ink" | "lime"; children: React.ReactNode; dot?: boolean }) {
+/**
+ * Badge text reads as a label: "in_progress" → "In progress", "main" → "Main". Text with a dot (an email domain such as
+ * acme.test) is left as it is.
+ */
+const asLabel = (s: string) => (s.includes(".") ? s : (s.charAt(0).toUpperCase() + s.slice(1)).replace(/_/g, " "));
+function labelChildren(children: React.ReactNode): React.ReactNode {
+  if (typeof children === "string") return asLabel(children);
+  if (Array.isArray(children) && typeof children[0] === "string") return [asLabel(children[0]), ...children.slice(1)];
+  return children;
+}
+
+export type BadgeTone = "success" | "warning" | "neutral" | "ink" | "lime" | "info" | "danger" | "orange" | "violet";
+
+export function Badge({ tone, children, dot = false }: { tone: BadgeTone; children: React.ReactNode; dot?: boolean }) {
   const tones = {
     success: "bg-success-bg text-success",
     warning: "bg-warning-bg text-warning",
     neutral: "bg-surface-2 text-ink",
     ink: "bg-ink text-white",
-    lime: "bg-lime text-ink",
+    lime: "bg-lime text-ink chip-lime",
+    info: "bg-[#DCE6FF] text-[#1E3A8A]",
+    danger: "bg-[#fee2e2] text-danger",
+    orange: "bg-[#FFEDD5] text-[#9A3412]",
+    violet: "bg-[#EDE9FE] text-[#5B21B6]",
   };
   return (
-    <span className={`inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-extrabold ${tones[tone]}`}>
+    <span className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm font-extrabold ${tones[tone]}`}>
       {dot && (
         <span className="relative flex h-2 w-2">
           <span className="absolute inset-0 animate-ping-soft rounded-full bg-current" />
           <span className="relative h-2 w-2 rounded-full bg-current" />
         </span>
       )}
-      {children}
+      {labelChildren(children)}
     </span>
   );
 }
@@ -214,15 +231,18 @@ export function Ring({ value, size = 52, stroke = 5, tone = "ink", children }: {
   );
 }
 
-export function Avatar({ name, tone = "sky", size = 44, photoUrl }: { name: string; tone?: "sky" | "orange" | "lime" | "ink"; size?: number; photoUrl?: string | null }) {
+export function Avatar({ name, tone = "sky", size = 44, photoUrl, verified = false }: { name: string; tone?: "sky" | "orange" | "lime" | "ink"; size?: number; photoUrl?: string | null; verified?: boolean }) {
   const tones = { sky: "bg-[#DCE6FF] text-[#1E3A8A]", orange: "bg-[#FFEDD5] text-[#9A3412]", lime: "bg-lime text-ink", ink: "bg-ink text-lime" };
   const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
-  if (photoUrl)
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={photoUrl} alt={`Photo of ${name}`} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />;
   return (
-    <span aria-hidden="true" className={`flex shrink-0 items-center justify-center rounded-full font-extrabold ${tones[tone]}`} style={{ width: size, height: size, fontSize: size * 0.36 }}>
-      {letters}
+    <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
+      {photoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photoUrl} alt={`Photo of ${name}`} className="h-full w-full rounded-full object-cover" />
+      ) : (
+        <span aria-hidden="true" className={`flex h-full w-full items-center justify-center rounded-full font-extrabold ${tones[tone]}`} style={{ fontSize: size * 0.36 }}>{letters}</span>
+      )}
+      {verified && <span aria-label="Verified" title="Verified" className="absolute -right-1 -top-1 flex items-center justify-center rounded-full border-2 border-white bg-[#2563EB] text-white shadow-sm" style={{ width: Math.max(16, size * 0.34), height: Math.max(16, size * 0.34) }}><Icon name="check" size={Math.max(9, size * 0.2)} /></span>}
     </span>
   );
 }

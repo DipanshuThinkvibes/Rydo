@@ -39,7 +39,7 @@ const label = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g
 
 export default function PeoplePage() {
   return (
-    <Suspense fallback={<Skeleton className="h-64 max-w-6xl" />}>
+    <Suspense fallback={<Skeleton className="h-64 w-full" />}>
       <People />
     </Suspense>
   );
@@ -122,7 +122,7 @@ function People() {
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
-    <section className="flex max-w-6xl flex-col gap-5">
+    <section className="flex w-full flex-col gap-5">
       <PageHeader title="People" sub="Employees of every client. Names and emails are shortened, and phone numbers, ID proofs and trips are never shown here." />
       {error && <Notice tone="error">{error}</Notice>}
 
@@ -149,7 +149,7 @@ function People() {
       </form>
 
       {data === null && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}
-      {data && data.rows.length === 0 && <EmptyState icon="users" title="Nobody found">Try another client, search or filter.</EmptyState>}
+      {data && data.rows.length === 0 && <EmptyState icon="users" title="Nobody Found">Try another client, search or filter.</EmptyState>}
       {data && data.rows.length > 0 && (
         <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-[22px] bg-white shadow-soft">
           {data.rows.map((p) => (
@@ -158,7 +158,7 @@ function People() {
                 <Avatar name={p.name} size={38} tone={p.blocked ? "orange" : "sky"} />
                 <span className="min-w-0 flex-1">
                   <span className="font-extrabold">{p.name}</span> <span className="text-muted">{p.email}</span>
-                  <span className="block text-xs text-muted">{p.organization.name} · {p.roles.map(label).join(", ")}{p.department ? ` · ${p.department}` : ""}</span>
+                  <span className="block text-sm text-muted">{p.organization.name} · {p.roles.map(label).join(", ")}{p.department ? ` · ${p.department}` : ""}</span>
                 </span>
                 {p.flagged && <Badge tone="warning">reported {p.recentReportsAgainst}×</Badge>}
                 {p.blocked ? <Badge tone="warning">{p.blockedUntil ? `Paused until ${fmtWhen(p.blockedUntil)}` : "Blocked by RYDO"}</Badge> : <Badge tone={p.status === "ACTIVE" ? "success" : "neutral"}>{label(p.status)}</Badge>}
@@ -169,7 +169,7 @@ function People() {
                     <>
                       <div className="grid gap-4 sm:grid-cols-2">
                         <div>
-                          <h3 className="mb-1.5 text-xs font-extrabold uppercase tracking-[2px] text-muted">Reports against them</h3>
+                          <h3 className="mb-1.5 text-xs font-extrabold uppercase tracking-[2px] text-muted">Reports Against Them</h3>
                           {detail.reports.length === 0 ? <p className="text-muted">None.</p> : (
                             <ul className="flex flex-col gap-2">
                               {detail.reports.map((r) => (
@@ -182,7 +182,7 @@ function People() {
                           )}
                         </div>
                         <div>
-                          <h3 className="mb-1.5 text-xs font-extrabold uppercase tracking-[2px] text-muted">Block history</h3>
+                          <h3 className="mb-1.5 text-xs font-extrabold uppercase tracking-[2px] text-muted">Block History</h3>
                           {detail.history.length === 0 ? <p className="text-muted">Never blocked.</p> : (
                             <ul className="flex flex-col gap-2">
                               {detail.history.map((h, i) => (
@@ -209,7 +209,7 @@ function People() {
                               </select>
                             </div>
                           )}
-                          <p className="text-xs text-muted">{p.blocked ? "They get their access back and are told." : "They lose access to this company at once and are told. A timed pause ends by itself; the company admin cannot undo it."}</p>
+                          <p className="text-sm text-muted">{p.blocked ? "They get their access back and are told." : "They lose access to this company at once and are told. A timed pause ends by itself; the company admin cannot undo it."}</p>
                           <Button className="self-start" variant={p.blocked ? "primary" : "danger"} loading={busy} disabled={reason.trim().length < 5} onClick={() => act(p, p.blocked ? "unblock" : "block")}>
                             {p.blocked ? "Unblock" : "Block"} {p.name}
                           </Button>

@@ -1,16 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { api } from "@/lib/api";
 import { fmtWhen } from "@/lib/format";
-
-interface Item {
-  id: string;
-  title: string;
-  body: string;
-  read: boolean;
-  createdAt: string;
-}
+import { notificationTarget, type NotificationItem as Item } from "@/lib/notifications";
 
 /** Inbox in the header. Checks every 30 seconds; push notifications arrive with the mobile app. */
 export function NotificationsBell() {
@@ -63,18 +57,36 @@ export function NotificationsBell() {
       </button>
       {open && (
         <div className="absolute right-0 z-50 mt-2 w-[min(360px,90vw)] origin-top-right animate-rise overflow-hidden rounded-2xl border border-line bg-white shadow-lift">
-          <p className="border-b border-line px-4 py-3 text-sm font-extrabold">Notifications</p>
+          <div className="flex items-center justify-between border-b border-line px-4 py-3">
+            <p className="text-sm font-extrabold">Notifications</p>
+            <Link href="/notifications" onClick={() => setOpen(false)} className="text-xs font-extrabold underline">See all</Link>
+          </div>
           {items.length === 0 ? (
             <p className="px-4 py-6 text-sm text-muted">Nothing yet.</p>
           ) : (
             <ul className="max-h-96 divide-y divide-line overflow-y-auto">
-              {items.map((n) => (
-                <li key={n.id} className={`px-4 py-3 ${n.read ? "" : "bg-surface"}`}>
-                  <p className="text-sm font-extrabold">{n.title}</p>
-                  <p className="text-sm text-muted">{n.body}</p>
-                  <p className="mt-1 text-xs text-muted">{fmtWhen(n.createdAt)}</p>
-                </li>
-              ))}
+              {items.map((n) => {
+                const to = notificationTarget(n);
+                const text = (
+                  <>
+                    <p className="flex items-center justify-between gap-2 text-sm font-extrabold">
+                      {n.title}
+                      {to && <span aria-hidden="true" className="shrink-0 text-muted">→</span>}
+                    </p>
+                    <p className="line-clamp-2 text-sm text-muted">{n.body}</p>
+                    <p className="mt-1 text-xs text-muted">{fmtWhen(n.createdAt)}</p>
+                  </>
+                );
+                return (
+                  <li key={n.id} className={n.read ? "" : "bg-surface"}>
+                    {to ? (
+                      <Link href={to} onClick={() => setOpen(false)} className="block px-4 py-3 transition-colors hover:bg-surface-2">{text}</Link>
+                    ) : (
+                      <div className="px-4 py-3">{text}</div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

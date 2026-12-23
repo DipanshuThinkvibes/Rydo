@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Doc, Section } from "@/components/legal";
 
-export const metadata: Metadata = { title: "Privacy policy", description: "What RYDO collects, why, who can see it and how long it is kept." };
+export const metadata: Metadata = { title: "Privacy Policy", description: "What RYDO collects, why, who can see it and how long it is kept." };
 
 export default function Privacy() {
   return (
     <Doc title="Privacy policy" intro="RYDO helps colleagues share the ride to work. This page explains what we collect, why, and who can see it." updated="18 November 2026" draft>
-      <Section title="What we collect">
+      <Section title="What We Collect">
         <ul>
           <li><b>Account:</b> your name and work email. Optionally your phone number and gender.</li>
           <li><b>Places:</b> your home, pickup and drop points, and your company&apos;s offices.</li>
@@ -16,15 +16,15 @@ export default function Privacy() {
           <li><b>Device:</b> a push notification token if you use the mobile app.</li>
         </ul>
       </Section>
-      <Section title="Why we use it">
+      <Section title="Why We Use It">
         <ul>
           <li>To match you with colleagues and run your rides.</li>
           <li>To keep rides safe: verifying drivers, boarding PINs, live tracking, SOS and issue handling.</li>
-          <li>To give your company reports about commuting, such as rides, cancellations and CO₂ saved.</li>
+          <li>To give your company reports about commuting, such as rides, cancellations and kilometres shared.</li>
           <li>To send you notices about your rides, by email and, if you use the app, on your phone.</li>
         </ul>
       </Section>
-      <Section title="Who can see it">
+      <Section title="Who Can See It">
         <ul>
           <li><b>Other riders and drivers</b> see your name, photo, rating and the details of a ride you share. <b>Your phone number and email are never shown to them.</b></li>
           <li><b>Your company&apos;s admins</b> (HR, operations) see your profile, rides, documents and reports for their own company only. One company can never see another&apos;s data.</li>
@@ -33,10 +33,10 @@ export default function Privacy() {
           <li>A <b>trip share link</b> you create shows the route, vehicle and position to anyone who has the link, until a few hours after the ride.</li>
         </ul>
       </Section>
-      <Section title="Services we rely on">
+      <Section title="Services We Rely On">
         <p>We use Google Maps for address search and routes, an email service for messages, and Firebase for phone notifications. They receive only what they need to do that job.</p>
       </Section>
-      <Section title="How long we keep it">
+      <Section title="How Long We Keep It">
         <ul>
           <li>Live location points are deleted after 30 days, or 90 days if an SOS was raised on that ride.</li>
           <li>Chat stays readable to its two people after a ride but cannot be added to.</li>
@@ -50,7 +50,7 @@ export default function Privacy() {
       <Section title="Security">
         <p>Data is sent over HTTPS, passwords are stored hashed, every request is checked against your company and your role, and sign-in attempts are rate-limited.</p>
       </Section>
-      <Section title="Your choices">
+      <Section title="Your Choices">
         <p>You can edit your profile, remove your photo, block people, and delete emergency contacts at any time. To see, correct or delete your data, contact your company admin or us.</p>
       </Section>
     </Doc>

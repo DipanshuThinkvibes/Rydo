@@ -11,15 +11,14 @@ import { Badge, Button, Card, EmptyState, Notice, PageHeader, Segmented, Skeleto
 interface Insights {
   days: number;
   rides: { averageRating: number | null; ratings: number; trend: { week: string; avg: number; count: number }[] };
-  feedback: { total: number; byCategory: { category: string; label: string; count: number; averageRating: number | null }[]; byStatus: Record<string, number> };
-  issues: { open: number; inProgress: number; resolved: number; avgHours: number | null; byCategory: { category: string; total: number; resolved: number; avgHours: number | null }[]; resolutionTrend: { week: string; avgHours: number; resolved: number }[] };
+  feedback: { total: number; byStatus: Record<string, number> };
+  issues: { open: number; inProgress: number; resolved: number; avgHours: number | null; byCategory: { category: string; total: number; resolved: number; avgHours: number | null }[] };
   surveys: { published: number; avgResponseRate: number | null };
-  themes: { word: string; mentions: number }[];
 }
 interface Entry { id: string; category: string; categoryLabel: string; rating: number | null; comment: string; status: string; adminNote: string | null; from: { name: string }; createdAt: string }
 
 const Tile = ({ label, value, sub }: { label: string; value: React.ReactNode; sub?: string }) => (
-  <Card className="flex flex-col gap-0.5"><span className="text-xs font-bold uppercase tracking-wider text-muted">{label}</span><span className="text-2xl font-extrabold">{value}</span>{sub && <span className="text-xs text-muted">{sub}</span>}</Card>
+  <Card className="flex flex-col gap-0.5"><span className="text-xs font-bold uppercase tracking-wider text-muted">{label}</span><span className="text-2xl font-extrabold">{value}</span>{sub && <span className="text-sm text-muted">{sub}</span>}</Card>
 );
 
 /** Simple horizontal bars: width is the value relative to the biggest. */
@@ -53,15 +52,9 @@ function InsightsView({ days }: { days: string }) {
         <Tile label="Survey response rate" value={data.surveys.avgResponseRate != null ? `${Math.round(data.surveys.avgResponseRate * 100)}%` : "–"} sub={`${data.surveys.published} surveys`} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Ride rating by week" icon="star" tone="lime" className="flex flex-col gap-3">{data.rides.trend.length ? <Bars rows={data.rides.trend.map((t) => ({ label: t.week, value: t.avg }))} unit=" ★" /> : <p className="text-sm text-muted">No ratings in this period.</p>}</Card>
-        <Card title="Feedback by topic" icon="chat" tone="blue" className="flex flex-col gap-3">{data.feedback.byCategory.length ? <Bars rows={data.feedback.byCategory.map((c) => ({ label: c.label, value: c.count }))} /> : <p className="text-sm text-muted">No feedback yet.</p>}</Card>
-        <Card title="Issues by type" icon="flag" tone="orange" className="flex flex-col gap-3">{data.issues.byCategory.length ? <Bars rows={data.issues.byCategory.map((c) => ({ label: ISSUE_LABEL[c.category] ?? c.category, value: c.total }))} /> : <p className="text-sm text-muted">No issues reported.</p>}</Card>
-        <Card title="Hours to resolve, by week" icon="clock" tone="violet" className="flex flex-col gap-3">{data.issues.resolutionTrend.length ? <Bars rows={data.issues.resolutionTrend.map((t) => ({ label: t.week, value: t.avgHours }))} unit=" h" /> : <p className="text-sm text-muted">Nothing resolved in this period.</p>}</Card>
+        <Card title="Ride Rating by Week" icon="star" tone="lime" className="flex flex-col gap-3">{data.rides.trend.length ? <Bars rows={data.rides.trend.map((t) => ({ label: t.week, value: t.avg }))} unit=" ★" /> : <p className="text-sm text-muted">No ratings in this period.</p>}</Card>
+        <Card title="Issues by Type" icon="flag" tone="orange" className="flex flex-col gap-3">{data.issues.byCategory.length ? <Bars rows={data.issues.byCategory.map((c) => ({ label: ISSUE_LABEL[c.category] ?? c.category, value: c.total }))} /> : <p className="text-sm text-muted">No issues reported.</p>}</Card>
       </div>
-      <Card className="flex flex-col gap-3">
-        <h2 className="font-extrabold">Words people keep using</h2>
-        {data.themes.length ? <div className="flex flex-wrap gap-2">{data.themes.map((t) => <Badge key={t.word} tone="neutral">{t.word} · {t.mentions}</Badge>)}</div> : <p className="text-sm text-muted">Not enough text yet to spot patterns.</p>}
-      </Card>
     </div>
   );
 }
@@ -111,14 +104,14 @@ function Entries({ status }: { status: "" | (typeof FEEDBACK_STATUSES)[number] }
         <Button variant="ghost" className="ml-auto" onClick={() => download("/admin/feedback/export.csv", "rydo-feedback.csv").catch(() => setErr("Download failed."))}>Export CSV</Button>
       </div>
       {err && <Notice tone="error" onClose={() => setErr(undefined)}>{err}</Notice>}
-      {items?.length === 0 && <EmptyState icon="star" title="No feedback here" />}
+      {items?.length === 0 && <EmptyState icon="star" title="No Feedback Here" />}
       {items?.map((f) => (
         <Card key={f.id} className="flex flex-col gap-1.5 border-l-4 border-l-lime">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-extrabold">{FEEDBACK_LABEL[f.category] ?? f.categoryLabel}</span>
             {f.rating && <span className="text-sm text-[#B45309]">{"★".repeat(f.rating)}</span>}
             <Badge tone={f.status === "NEW" ? "warning" : "success"}>{f.status.toLowerCase()}</Badge>
-            <span className="ml-auto text-xs text-muted">{f.from.name} · {fmtWhen(f.createdAt)}</span>
+            <span className="ml-auto text-sm text-muted">{f.from.name} · {fmtWhen(f.createdAt)}</span>
           </div>
           <p className="text-sm">{f.comment}</p>
           {!support && f.status !== "CLOSED" && (
@@ -151,7 +144,7 @@ export default function ManageFeedbackPage() {
   const [view, setView] = useState<View>("insights-90");
   if (!org) return null;
   return (
-    <section className="flex max-w-5xl flex-col gap-5">
+    <section className="flex w-full flex-col gap-5">
       <PageHeader title="Feedback" sub="What your employees tell you, and the trends behind it." />
       <div className="w-fit">
         <Segmented label="Show" value={view} onChange={setView} options={VIEWS.map((v) => ({ value: v.value, label: v.label }))} />

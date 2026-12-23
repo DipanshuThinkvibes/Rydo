@@ -18,6 +18,7 @@
   --color-warning-bg: #fef3c7;
   --color-sky: #2563eb;
   --color-orange: #ea580c;
+  --font-manrope: "Aptos", "Segoe UI", system-ui, sans-serif;
   --font-sans: var(--font-manrope);
   /* Type scale, one notch smaller than Tailwind's default so the app reads compact (owner asked, 2026-12-01). */
   --text-xs: 0.6875rem; /* 11px */
@@ -86,6 +87,9 @@ body {
 .rydo-pin--rider { background: #2563eb; }
 .rydo-pin--request { background: #ea580c; }
 .rydo-pin--office { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 10px; background: #0b1426; border: 2.5px solid #fff; box-shadow: 0 4px 12px rgba(11, 20, 38, 0.25); }
+.rydo-pin--car, .rydo-pin--bike { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 999px; background: #fff; border: 2px solid #c8f560; box-shadow: 0 3px 10px rgba(11, 20, 38, 0.28); translate: 0 50%; animation: rydo-pop 0.25s ease-out; }
+.rydo-pin--bike { border-color: #fdba74; }
+@keyframes rydo-pop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .rydo-pin--me { width: 18px; height: 18px; border-radius: 999px; background: #2563eb; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.2); }
 .rydo-pin__pill { position: relative; display: block; padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; box-shadow: 0 6px 16px rgba(11, 20, 38, 0.22); margin-bottom: 8px; }
 .rydo-pin__pill::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px; translate: -50% 0; rotate: 45deg; border-radius: 2px; z-index: -1; }
@@ -110,6 +114,14 @@ body {
 [data-theme="dark"] .bg-surface-2, [data-theme="dark"] .hover\:bg-surface-2:hover { background-color: #1a243d; }
 [data-theme="dark"] .border-line, [data-theme="dark"] .border-line\/80, [data-theme="dark"] .border-line\/60 { border-color: #222d47; }
 [data-theme="dark"] .border-line-strong { border-color: #2f3b59; }
+/* Lime chips, badges and card icons become a soft lime tint on dark (bright lime stays for buttons and the menu) */
+[data-theme="dark"] :is(span, div).bg-lime.chip-lime { background-color: rgba(200, 245, 96, 0.16); color: #d9f99d; }
+/* Error and danger colours */
+[data-theme="dark"] .bg-red-50 { background-color: rgba(220, 38, 38, 0.18); }
+[data-theme="dark"] .text-danger { color: #f87171; }
+/* Progress and usage bar tracks */
+[data-theme="dark"] .bg-line { background-color: #222d47; }
+[data-theme="dark"] .bg-line-strong { background-color: #2f3b59; }
 [data-theme="dark"] .text-ink { color: #eef2fb; }
 [data-theme="dark"] .text-muted { color: #9aa7bf; }
 [data-theme="dark"] .bg-success-bg { background-color: #0f3a24; }
@@ -119,10 +131,30 @@ body {
 [data-theme="dark"] .focus\:bg-white:focus { background-color: #121b31; }
 [data-theme="dark"] input, [data-theme="dark"] select, [data-theme="dark"] textarea { color: #eef2fb; }
 [data-theme="dark"] input::placeholder, [data-theme="dark"] textarea::placeholder { color: #6f7d99; }
-/* lime buttons and chips keep dark text; primary dark buttons become lime so they stand out */
+/* lime chips keep dark text */
 [data-theme="dark"] .bg-lime, [data-theme="dark"] .bg-lime .text-ink, [data-theme="dark"] .bg-lime.text-ink { color: #0b1426; }
-[data-theme="dark"] :is(button, a).bg-ink { background-color: #c8f560; color: #0b1426; }
-[data-theme="dark"] :is(button, a).bg-ink:hover, [data-theme="dark"] :is(button, a).hover\:bg-ink-2:hover { background-color: #b5e84a; }
+/* Buttons follow the dark theme: dark buttons become a raised slate surface, lime buttons a soft lime tint with a lime outline */
+[data-theme="dark"] :is(button, a).bg-ink { background-color: #26324f; color: #eef2fb; box-shadow: inset 0 0 0 1px #3a4770; }
+[data-theme="dark"] :is(button, a).bg-ink:hover, [data-theme="dark"] :is(button, a).hover\:bg-ink-2:hover { background-color: #31406a; }
+[data-theme="dark"] :is(button, a).bg-ink .text-lime { color: #d9f99d; }
+[data-theme="dark"] :is(button, a).bg-lime, [data-theme="dark"] :is(button, a).bg-lime.text-ink { background-color: rgba(200, 245, 96, 0.14); color: #d9f99d; box-shadow: inset 0 0 0 1px rgba(200, 245, 96, 0.45); }
+[data-theme="dark"] :is(button, a).bg-lime:hover { background-color: rgba(200, 245, 96, 0.24); }
+[data-theme="dark"] :is(button, a).bg-lime .text-ink { color: #d9f99d; }
+/* Card outlines and avatar rings follow the dark surfaces */
+[data-theme="dark"] [class~="ring-line"], [data-theme="dark"] [class~="ring-line/70"], [data-theme="dark"] [class~="ring-line/60"] { --tw-ring-color: #222d47; }
+[data-theme="dark"] [class~="ring-white"] { --tw-ring-color: #121b31; }
+[data-theme="dark"] [class~="from-white"] { --tw-gradient-from: #121b31; }
+[data-theme="dark"] [class~="to-surface"] { --tw-gradient-to: #0a1020; }
+/* Pale tinted chips and icon squares become soft tints on dark, with lighter text */
+[data-theme="dark"] [class~="bg-[#dbeafe]"], [data-theme="dark"] [class~="bg-[#DCE6FF]"] { background-color: rgba(37, 99, 235, 0.22); }
+[data-theme="dark"] [class~="bg-[#ffedd5]"], [data-theme="dark"] [class~="bg-[#FFEDD5]"], [data-theme="dark"] [class~="bg-[#FED7AA]"], [data-theme="dark"] [class~="bg-[#FFEDD5]/60"] { background-color: rgba(234, 88, 12, 0.22); }
+[data-theme="dark"] [class~="bg-[#fee2e2]"] { background-color: rgba(220, 38, 38, 0.22); }
+[data-theme="dark"] [class~="bg-[#EDE9FE]"] { background-color: rgba(124, 58, 237, 0.25); }
+[data-theme="dark"] [class~="bg-[#FFFDF0]"] { background-color: #1a1f12; }
+[data-theme="dark"] [class~="text-[#1E3A8A]"] { color: #9db8ff; }
+[data-theme="dark"] [class~="text-[#9A3412]"], [data-theme="dark"] [class~="text-[#B45309]"] { color: #fdba74; }
+[data-theme="dark"] [class~="text-[#5B21B6]"] { color: #c4b5fd; }
+[data-theme="dark"] [class~="text-ink/75"], [data-theme="dark"] [class~="text-ink/80"], [data-theme="dark"] [class~="text-ink/85"] { color: rgba(238, 242, 251, 0.82); }
 [data-theme="dark"] .skeleton { background: linear-gradient(90deg, #121b31 0%, #1a243d 50%, #121b31 100%); background-size: 800px 100%; }
 
 /* Scrollable dark side menu: a slim, quiet bar that appears only when the menu is taller than the screen */
@@ -133,3 +165,14 @@ body {
   .scroll-dark::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.22); border-radius: 999px; }
   .scroll-dark::-webkit-scrollbar-track { background: transparent; }
 }
+
+/* RYDO Campus SVG route maps (components/campus-bits.tsx), light and dark like the prototype */
+.campus-map-ground { fill: #e8edf3; }
+.campus-map-road { stroke: #ffffff; stroke-linecap: round; opacity: 0.75; }
+.campus-map-park { fill: #d9f2c4; }
+.campus-map-label { fill: #0b1426; paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
+.campus-map-line { transition: stroke-width 0.2s ease; }
+[data-theme="dark"] .campus-map-ground { fill: #101a30; }
+[data-theme="dark"] .campus-map-road { stroke: #24314f; }
+[data-theme="dark"] .campus-map-park { fill: #16301f; }
+[data-theme="dark"] .campus-map-label { fill: #eef2f8; stroke: #101a30; }

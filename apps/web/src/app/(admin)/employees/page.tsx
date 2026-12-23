@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ID_PROOFS, type IdType } from "@/lib/validators";
-import { EMPLOYEE_ROLES, isAdminAccount, type OrgRoleName } from "@rydo/shared";
+import Link from "next/link";
+import { IMPORT_ROLES_FOR, ROLE_LABELS, type OrgRoleName } from "@rydo/shared";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { JOIN_METHOD_LABEL, type JoinMethod } from "@rydo/shared";
 import { Badge, Button, Notice, PageHeader, Segmented } from "@/components/ui";
 import { InviteLinks } from "@/components/invite-links";
+import { EmployeeImport } from "@/components/employee-import";
 import { DetailsStep } from "@/components/employee-details-form";
 import type { CompanyInfo, EmployeeDetails } from "@/lib/signup-api";
 import { Icon } from "@/components/icons";
@@ -23,7 +25,7 @@ interface Member {
   /** How the account was created: own sign-up, invite link or added by an admin. */
   joinedVia?: JoinMethod;
   /** What the person wrote when they signed up (waiting employees). */
-  registration: { employeeId: string; designation: string; department: string; office: string; phone: string; idType: string; idLast4: string; managerName: string; managerEmail: string; submittedAt: string } | null;
+  registration: { employeeId: string | null; designation: string | null; department: string | null; office: string | null; phone: string | null; idType: string | null; idLast4: string | null; managerName: string | null; managerEmail: string | null; submittedAt: string } | null;
 }
 interface Department {
   id: string;
@@ -37,7 +39,7 @@ const filters = [
   { key: "", label: "Everyone" },
 ] as const;
 
-const roleLabel: Record<OrgRoleName, string> = { ORG_ADMIN: "Org Admin", HR_ADMIN: "HR Admin", OPS_ADMIN: "Ops Admin", SUPPORT_AGENT: "Support", RIDER: "Rider", DRIVER: "Driver" };
+const roleLabel: Record<OrgRoleName, string> = ROLE_LABELS;
 
 export default function EmployeesPage() {
   const { org, me, can } = useSession();
@@ -46,7 +48,6 @@ export default function EmployeesPage() {
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<Member[] | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [open, setOpen] = useState<string>();
   const [error, setError] = useState<string>();
   const [busyId, setBusyId] = useState<string>();
   const [adding, setAdding] = useState(false);
@@ -86,10 +87,9 @@ export default function EmployeesPage() {
   }
 
   if (!org) return <p className="text-muted">Choose a company to see its employees.</p>;
-  const myMembershipId = me?.memberships.find((m) => m.organization.id === org.organization.id)?.id;
 
   return (
-    <section className="flex max-w-4xl flex-col gap-5">
+    <section className="flex w-full flex-col gap-5">
       <PageHeader title="Employees" sub="New sign-ups wait here until HR approves them. Or invite people with a link and their account is ready at once. Approved people can book and offer rides." />
       {can("ORG_ADMIN", "HR_ADMIN") && <SupportOwner reloadKey={rows} adding={adding} onAdd={() => { setAdded(undefined); setAdding(true); }} />}
       {added && <Notice tone="ok" onClose={() => setAdded(undefined)}>{added}</Notice>}
@@ -105,6 +105,14 @@ export default function EmployeesPage() {
         />
       )}
       {can("ORG_ADMIN", "HR_ADMIN") && <InviteLinks onChanged={() => void load()} />}
+      {can("ORG_ADMIN", "HR_ADMIN") && (
+        <EmployeeImport
+          endpoint="/admin/members/import"
+          domain={me?.user.email.split("@")[1] ?? "company.com"}
+          roles={can("ORG_ADMIN") ? IMPORT_ROLES_FOR.ORG_ADMIN : IMPORT_ROLES_FOR.HR_ADMIN}
+          onDone={() => void load()}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <Segmented label="Show" value={filter} onChange={setFilter} options={filters.map((f) => ({ value: f.key, label: f.label }))} />
         <form
@@ -131,7 +139,6 @@ export default function EmployeesPage() {
         <ul className="flex flex-col gap-2.5">
           {rows.map((m) => {
             const busy = busyId === m.id;
-            const isOpen = open === m.id;
             return (
               <li key={m.id} className="rounded-[22px] bg-white shadow-soft ring-1 ring-line/70 transition-all hover:-translate-y-0.5 hover:shadow-lift">
                 <div className="flex flex-wrap items-center gap-4 p-4">
@@ -139,7 +146,7 @@ export default function EmployeesPage() {
                     {m.name.split(" ").map((p) => p[0]).slice(0, 2).join("")}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="font-extrabold">{m.name}</span>
+                    {m.status === "PENDING" ? <span className="font-extrabold">{m.name}</span> : <Link href={`/employees/${m.id}`} className="font-extrabold hover:underline">{m.name}</Link>}
                     <span className="truncate text-sm text-muted">
                       {m.email}
                       {m.department ? ` · ${m.department}` : ""} · {m.roles.map((r) => roleLabel[r]).join(", ")}
@@ -154,9 +161,9 @@ export default function EmployeesPage() {
                   ) : (
                     <>
                       <Badge tone={m.status === "ACTIVE" ? "success" : m.status === "SUSPENDED" ? "warning" : "neutral"}>{m.status.toLowerCase()}</Badge>
-                      <Button variant="ghost" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? undefined : m.id)}>
-                        {isOpen ? "Close" : "Manage"}
-                      </Button>
+                      <Link href={`/employees/${m.id}`} className="inline-flex h-11 items-center gap-1.5 rounded-2xl border-[1.5px] border-line-strong px-4 text-sm font-extrabold hover:border-ink">
+                        Open <Icon name="arrowRight" size={14} />
+                      </Link>
                     </>
                   )}
                 </div>
@@ -170,17 +177,6 @@ export default function EmployeesPage() {
                     <div><dt className="text-xs font-bold uppercase tracking-wider text-muted">Phone · ID proof</dt><dd className="font-bold">+91 {m.registration.phone} · {ID_PROOFS[m.registration.idType as IdType]?.label ?? m.registration.idType} ending {m.registration.idLast4}</dd></div>
                   </dl>
                 )}
-                {isOpen && (
-                  <MemberPanel
-                    member={m}
-                    departments={departments}
-                    canEditRoles={can("ORG_ADMIN", "HR_ADMIN")}
-                    orgAdmin={can("ORG_ADMIN")}
-                    isMe={m.id === myMembershipId}
-                    busy={busy}
-                    act={(fn) => act(m.id, fn)}
-                  />
-                )}
               </li>
             );
           })}
@@ -190,69 +186,6 @@ export default function EmployeesPage() {
   );
 }
 
-function MemberPanel({ member, departments, canEditRoles, orgAdmin, isMe, busy, act }: { member: Member; departments: Department[]; canEditRoles: boolean; orgAdmin: boolean; isMe: boolean; busy: boolean; act: (fn: () => Promise<unknown>) => void }) {
-  const [roles, setRoles] = useState<OrgRoleName[]>(member.roles);
-  const toggle = (r: OrgRoleName) => setRoles((rs) => (rs.includes(r) ? rs.filter((x) => x !== r) : [...rs, r]));
-  const changed = roles.length !== member.roles.length || roles.some((r) => !member.roles.includes(r));
-
-  return (
-    <div className="flex flex-col gap-5 border-t border-line p-4 sm:flex-row sm:flex-wrap">
-      <div className="flex flex-[1_1_220px] flex-col gap-1.5">
-        <label htmlFor={`dept-${member.id}`} className="text-sm font-bold">Department</label>
-        <select
-          id={`dept-${member.id}`}
-          disabled={busy}
-          value={member.departmentId ?? ""}
-          onChange={(e) => act(() => api("PATCH", `/admin/members/${member.id}`, { departmentId: e.target.value || null }))}
-          className="h-11 rounded-2xl border-[1.5px] border-line-strong px-3 text-sm font-semibold"
-        >
-          <option value="">No department</option>
-          {departments.map((d) => (
-            <option key={d.id} value={d.id}>{d.name}</option>
-          ))}
-        </select>
-      </div>
-      {canEditRoles && isAdminAccount(member.roles) && (
-        <div className="flex flex-[2_1_320px] flex-col gap-1.5">
-          <span className="text-sm font-bold">Roles</span>
-          <p className="rounded-2xl bg-surface p-3 text-sm text-muted">
-            <span className="font-extrabold text-ink">{member.roles.map((r) => roleLabel[r]).join(", ")}</span> · an admin account, so it does not ride or drive.
-          </p>
-        </div>
-      )}
-      {canEditRoles && !isAdminAccount(member.roles) && (
-        <fieldset className="flex flex-[2_1_320px] flex-col gap-2">
-          <legend className="mb-1.5 text-sm font-bold">Roles</legend>
-          <div className="flex flex-wrap gap-2">
-            {EMPLOYEE_ROLES.map((r) => (
-              <label key={r} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-full border-[1.5px] px-3 text-sm font-bold ${roles.includes(r) ? "border-ink bg-ink text-white" : "border-line-strong"} ${!orgAdmin && r !== "SUPPORT_AGENT" ? "cursor-not-allowed opacity-50" : ""}`}>
-                <input type="checkbox" className="sr-only" checked={roles.includes(r)} disabled={!orgAdmin && r !== "SUPPORT_AGENT"} onChange={() => toggle(r)} />
-                {roleLabel[r]}
-              </label>
-            ))}
-          </div>
-          {changed && (
-            <Button className="self-start" disabled={busy || roles.length === 0} onClick={() => act(() => api("PATCH", `/admin/members/${member.id}/roles`, { roles }))}>
-              Save roles
-            </Button>
-          )}
-        </fieldset>
-      )}
-      {!isMe && (member.status === "ACTIVE" || member.status === "SUSPENDED") && (
-        <div className="flex basis-full items-center justify-between gap-3 rounded-2xl bg-surface p-3">
-          <span className="text-sm text-muted">
-            {member.status === "ACTIVE" ? "Suspending removes access to RYDO at once. Ride history is kept." : "Reactivating restores their access."}
-          </span>
-          {member.status === "ACTIVE" ? (
-            <Button variant="danger" disabled={busy} onClick={() => act(() => api("POST", `/admin/members/${member.id}/suspend`))}>Suspend</Button>
-          ) : (
-            <Button disabled={busy} onClick={() => act(() => api("POST", `/admin/members/${member.id}/reactivate`))}>Reactivate</Button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 /** Who handles the company's support now: the people with the Support role, or HR while there is nobody. */
 function SupportOwner({ reloadKey, adding, onAdd }: { reloadKey: unknown; adding: boolean; onAdd: () => void }) {
   const [who, setWho] = useState<{ by: string | null; people: { membershipId: string; name: string }[] } | null>(null);
@@ -322,7 +255,7 @@ function AddSupportPerson({ departments, onCancel, onDone }: { departments: Depa
       ) : (
         <>
           <DetailsStep company={company} initial={blankDetails} onSubmit={add} onBack={undefined} viaGoogle={false} byAdmin heading="Add a support person" submitLabel="Add to support team" />
-          <p className="text-xs text-muted">They get the Support role only: they handle issues, safety reports and feedback, and cannot ride or drive with this account. We email them how to sign in with their work email; no password is set here.</p>
+          <p className="text-sm text-muted">They get the Support role only: they handle issues, safety reports and feedback, and cannot ride or drive with this account. We email them how to sign in with their work email; no password is set here.</p>
         </>
       )}
     </div>

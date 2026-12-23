@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import { CALENDAR_RETURN_KEY } from "@/components/google-calendar-card";
 import { useSession } from "@/lib/session";
 import { Notice, Spinner } from "@/components/ui";
 
@@ -25,7 +26,10 @@ export default function CalendarCallbackPage() {
         throw new Error(q.get("error") === "access_denied" ? "You did not allow access on the Google screen, so nothing was connected." : "Google did not send what RYDO needs. Please try again.");
       }
       await api("POST", "/me/calendar/connect", { code, state });
-      router.replace("/settings/calendar?connected=1");
+      // Connected from My week: go back there; otherwise to calendar settings.
+      const back = window.sessionStorage.getItem(CALENDAR_RETURN_KEY);
+      window.sessionStorage.removeItem(CALENDAR_RETURN_KEY);
+      router.replace(back === "/commute" ? "/commute?calendar=connected" : "/settings/calendar?connected=1");
     };
     finish().catch((e) => setProblem(e instanceof Error && e.message ? e.message : "Google Calendar could not be connected. Please try again."));
   }, [org, router]);

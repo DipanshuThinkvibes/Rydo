@@ -68,7 +68,7 @@ export function InviteLinks({ onChanged }: { onChanged?: () => void }) {
       <div className="flex flex-wrap items-center gap-3">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-2"><Icon name="plus" size={19} /></span>
         <div className="min-w-0 flex-1">
-          <h2 className="font-extrabold">Invite employees with a link</h2>
+          <h2 className="font-extrabold">Invite Employees with a Link</h2>
           <p className="text-sm text-muted">They fill a short form and their account is ready at once, with no approval. You are told about each new account. A link works for {INVITE_HOURS} hours.</p>
         </div>
         <Button onClick={make} loading={busy === "make"} disabled={!!busy}>Make a link</Button>

@@ -13,15 +13,17 @@ import { NotificationsBell } from "@/components/notifications-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { PhotoGate } from "@/components/photo-gate";
 
-type NavItem = { href: string; label: string; icon: IconName; /** For employee accounts (riders and drivers) only: admin accounts do not see it. */ employee?: boolean; /** Also for the RYDO Support team (safety work), not only the Super Admin. */ staff?: boolean; member?: boolean; orgOnly?: boolean; platformOnly?: boolean; exact?: boolean; roles?: OrgRoleName[]; /** RYDO Support staff only (not the Super Admin). */ supportOnly?: boolean; /** The RYDO Super Admin only. */ ownerOnly?: boolean; /** Hidden for the RYDO Super Admin. */ notOwner?: boolean; /** A small menu that opens under this item. */ children?: { href: string; label: string; icon: IconName; notOwner?: boolean; employeeOnly?: boolean }[] };
+type NavItem = { href: string; label: string; icon: IconName; /** For employee accounts (riders and drivers) only: admin accounts do not see it. */ employee?: boolean; /** Also for the RYDO Support team (safety work), not only the Super Admin. */ staff?: boolean; member?: boolean; orgOnly?: boolean; platformOnly?: boolean; exact?: boolean; roles?: OrgRoleName[]; /** RYDO Support staff only (not the Super Admin). */ supportOnly?: boolean; /** The RYDO Super Admin only. */ ownerOnly?: boolean; /** Hidden for the RYDO Super Admin. */ notOwner?: boolean; /** A small menu that opens under this item. */ children?: { href: string; label: string; icon: IconName; notOwner?: boolean; employeeOnly?: boolean }[]; /** RYDO Campus screens: schools and colleges with a valid Campus licence. */ campus?: boolean };
+/** In a school or college only the Campus screens and the account pages show; the carpool screens are for companies. */
+const INSTITUTE_PATHS = ["/account", "/settings", "/notifications"];
 const groups: { title?: string; items: NavItem[] }[] = [
   {
     items: [
       { href: "/dashboard", orgOnly: true, employee: true, label: "Home", icon: "sparkle" },
-      { href: "/ride", label: "Find a ride", icon: "search", member: true, employee: true },
-      { href: "/trips", label: "My trips", icon: "ticket", member: true, employee: true },
-      { href: "/commute", label: "My week", icon: "calendar", member: true, employee: true },
-      { href: "/places", label: "Saved addresses", icon: "locate", member: true, employee: true },
+      { href: "/ride", label: "Find a Ride", icon: "search", member: true, employee: true },
+      { href: "/trips", label: "My Trips", icon: "ticket", member: true, employee: true },
+      { href: "/commute", label: "My Week", icon: "calendar", member: true, employee: true },
+      { href: "/places", label: "Saved Addresses", icon: "locate", member: true, employee: true },
       { href: "/drive", label: "Drive", icon: "wheel", member: true, employee: true },
       { href: "/vehicles", label: "Vehicles", icon: "car", member: true, employee: true, roles: ["DRIVER"] },
       { href: "/messages", label: "Messages", icon: "chat", member: true, employee: true },
@@ -30,7 +32,7 @@ const groups: { title?: string; items: NavItem[] }[] = [
   {
     title: "Help & safety",
     items: [
-      { href: "/issues", orgOnly: true, employee: true, label: "Report an issue", icon: "flag" },
+      { href: "/issues", orgOnly: true, employee: true, label: "Report an Issue", icon: "flag" },
     ],
   },
   {
@@ -38,35 +40,61 @@ const groups: { title?: string; items: NavItem[] }[] = [
     items: [
       { href: "/ops", label: "Rides", icon: "route", roles: ["OPS_ADMIN"] },
       { href: "/employees", label: "Employees", icon: "users", roles: ["ORG_ADMIN", "HR_ADMIN"] },
+      { href: "/structure", label: "Teams & Offices", icon: "layers", roles: ["ORG_ADMIN", "HR_ADMIN"] },
       { href: "/drivers", label: "Drivers", icon: "badge", roles: ["ORG_ADMIN", "HR_ADMIN"] },
-      { href: "/company", label: "Company", icon: "building", roles: ["OPS_ADMIN"] },
-      { href: "/reports", label: "Reports", icon: "sparkle", roles: ["OPS_ADMIN"] },
-      { href: "/manage/issues", label: "Issues", icon: "flag", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN", "SUPPORT_AGENT"] },
+      { href: "/company/profile", label: "Company Profile", icon: "building", roles: ["ORG_ADMIN"] },
+      { href: "/company", label: "Company Settings", icon: "settings", roles: ["ORG_ADMIN", "OPS_ADMIN"], exact: true },
+      { href: "/reports", label: "Reports", icon: "sparkle", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN"] },
+      { href: "/manage/issues", label: "Employee Issues", icon: "flag", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN", "SUPPORT_AGENT"] },
       { href: "/manage/feedback", label: "Feedback", icon: "star", roles: ["ORG_ADMIN", "HR_ADMIN", "OPS_ADMIN", "SUPPORT_AGENT"] },
       { href: "/manage/surveys", label: "Surveys", icon: "clipboard", roles: ["OPS_ADMIN"] },
       { href: "/manage/announcements", label: "Announcements", icon: "megaphone", roles: ["ORG_ADMIN", "HR_ADMIN"] },
+      { href: "/activity", label: "Activity", icon: "clock", roles: ["ORG_ADMIN", "HR_ADMIN"] },
+      { href: "/company/support", label: "RYDO Support", icon: "chat", roles: ["ORG_ADMIN"] },
+    ],
+  },
+  {
+    title: "Campus",
+    items: [
+      { href: "/campus", label: "Dashboard", icon: "sparkle", campus: true, exact: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE"] },
+      { href: "/campus/setup", label: "Go-live setup", icon: "clipboard", campus: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL"] },
+      { href: "/campus/routes", label: "Routes & stops", icon: "route", campus: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE"] },
+      { href: "/campus/roster", label: "Duty roster", icon: "swap", campus: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL"] },
+      { href: "/campus/buses", label: "Buses", icon: "car", campus: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL"] },
+      { href: "/campus/staff", label: "Drivers & attendants", icon: "badge", campus: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL"] },
+      { href: "/campus/students", label: "Students", icon: "users", campus: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE"] },
+      { href: "/campus/parents", label: "Parent access", icon: "user", campus: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE"] },
+      { href: "/campus/settings", label: "Rules & holidays", icon: "settings", campus: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE"] },
     ],
   },
   {
     title: "RYDO team",
     items: [
+      { href: "/platform", label: "Dashboard", icon: "sparkle", platformOnly: true, exact: true },
       { href: "/platform/clients", label: "Clients", icon: "globe", platformOnly: true },
+      { href: "/platform/company-issues", label: "Company Issues", icon: "flag", platformOnly: true },
+      { href: "/platform/licenses", label: "Licences", icon: "badge", platformOnly: true },
+      { href: "/platform/campus", label: "Campus Institutes", icon: "route", platformOnly: true },
+      { href: "/platform/billing", label: "Billing", icon: "ticket", platformOnly: true },
       { href: "/platform/inquiries", label: "Enquiries", icon: "clipboard", platformOnly: true },
+      { href: "/platform/messages", label: "Client Announcements", icon: "megaphone", platformOnly: true },
+      { href: "/platform/clients/new", label: "Add Client", icon: "plus", platformOnly: true, exact: true },
+      { href: "/platform/activity", label: "Activity", icon: "clock", platformOnly: true },
       { href: "/platform/people", label: "People", icon: "users", supportOnly: true },
-      { href: "/platform/reports", label: "Reports and safety", icon: "flag", supportOnly: true },
+      { href: "/platform/reports", label: "Reports and Safety", icon: "flag", supportOnly: true },
     ],
   },
   {
     items: [
       {
         href: "/account",
-        label: "My account",
+        label: "My Account",
         icon: "user",
         children: [
-          { href: "/account", label: "Edit profile", icon: "user" },
-          { href: "/settings/password", label: "Change password", icon: "key" },
+          { href: "/account", label: "Edit Profile", icon: "user" },
+          { href: "/settings/password", label: "Change Password", icon: "key" },
           { href: "/settings/security", label: "Security", icon: "shield" },
-          { href: "/settings/safety", label: "Safety & privacy", icon: "alert", employeeOnly: true },
+          { href: "/settings/safety", label: "Safety & Privacy", icon: "alert", employeeOnly: true },
           { href: "/settings/calendar", label: "Google Calendar", icon: "calendar", employeeOnly: true },
           { href: "/settings/role", label: "ROLE", icon: "car", notOwner: true },
         ],
@@ -125,13 +153,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ? { stopped: false, text: `Your company's RYDO Share licence ends in ${Math.max(share.daysLeft, 0)} ${share.daysLeft === 1 ? "day" : "days"}. Contact RYDO to renew it so carpool does not stop.` }
           : null;
   const owner = me.user.platformRole === "SUPER_ADMIN" || (me.user.isPlatformAdmin && !me.user.platformRole);
-  const visible = (n: NavItem) => (n.ownerOnly ? owner : n.notOwner && owner ? false : n.supportOnly ? me.user.platformRole === "SUPPORT" : n.employee && isAdmin ? false : n.staff && me.user.platformRole ? true : n.platformOnly ? me.user.isPlatformAdmin : n.member && n.roles ? !!org && !support && features.share && can(...n.roles) : n.orgOnly ? !!org && !support : n.member ? !!org && !support && features.share : n.roles ? can(...n.roles) : true);
+  const institute = !!org && !!org.organization.kind && org.organization.kind !== "COMPANY";
+  const visible = (n: NavItem) => (n.campus ? !!org && !support && features.campus && !!n.roles && can(...n.roles) : institute && !INSTITUTE_PATHS.includes(n.href) ? false : n.ownerOnly ? owner : n.notOwner && owner ? false : n.supportOnly ? me.user.platformRole === "SUPPORT" : n.employee && isAdmin ? false : n.staff && me.user.platformRole ? true : n.platformOnly ? me.user.isPlatformAdmin : n.member && n.roles ? !!org && !support && features.share && can(...n.roles) : n.orgOnly ? !!org && !support : n.member ? !!org && !support && features.share : n.roles ? can(...n.roles) : true);
   const accountGroup = groups[groups.length - 1].items.find((n) => n.children);
   const roleName = isAdmin ? null : can("DRIVER") ? "Driving" : org ? "My rides" : null;
   const accountItems = (accountGroup?.children ?? [])
     .filter((c) => !(c.notOwner && owner) && !(c.employeeOnly && (!org || isAdmin)) && !(c.label === "ROLE" && !roleName))
     .map((c) => (c.label === "ROLE" ? { ...c, label: roleName!, icon: (can("DRIVER") ? "wheel" : "car") as IconName } : c));
-  const personaLabel = owner ? "RYDO owner" : me.user.platformRole === "SUPPORT" ? "RYDO support" : can("ORG_ADMIN") ? "Org admin" : can("HR_ADMIN") ? "HR admin" : can("OPS_ADMIN") ? "Ops admin" : can("SUPPORT_AGENT") ? "Company support" : can("DRIVER") ? "Driver" : org ? "Rider" : "";
+  const personaLabel = owner ? "RYDO owner" : me.user.platformRole === "SUPPORT" ? "RYDO support" : institute && can("ORG_ADMIN") ? "School admin" : can("TRANSPORT_INCHARGE") ? "Transport in-charge" : can("PRINCIPAL") ? "Principal" : can("FRONT_OFFICE") ? "Front office" : can("ORG_ADMIN") ? "Org admin" : can("HR_ADMIN") ? "HR admin" : can("OPS_ADMIN") ? "Ops admin" : can("SUPPORT_AGENT") ? "Company support" : can("DRIVER") ? "Driver" : org ? "Rider" : "";
   const leaveSupport = () => {
     if (support) api("POST", `/admin/platform/organizations/${support.orgId}/support/end`).catch(() => undefined);
     endSupport();
@@ -203,7 +232,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
             <ThemeToggle className="h-9 w-9" />
             {(org || me.user.platformRole) && !support && <NotificationsBell />}
-            <ProfileMenu name={me.user.name ?? me.user.email} email={me.user.email} persona={personaLabel} company={org?.organization.name ?? null} items={accountItems} path={path} hasPhoto={me.user.hasPhoto !== false} onSignOut={leave} />
+            <ProfileMenu name={me.user.name ?? me.user.email} email={me.user.email} persona={personaLabel} company={org?.organization.name ?? null} items={accountItems} path={path} hasPhoto={me.user.hasPhoto !== false} verified={me.user.emailVerified} onSignOut={leave} />
           </span>
         </header>
         {support && (
@@ -229,7 +258,7 @@ function AdminAccountNotice({ home, onSignOut }: { home: string; onSignOut: () =
   return (
     <div className="mx-auto flex max-w-xl flex-col items-center gap-4 rounded-[28px] bg-white p-8 text-center shadow-soft">
       <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-lime/50"><Icon name="shield" size={26} /></span>
-      <h1 className="text-2xl font-extrabold">This is an admin account</h1>
+      <h1 className="text-2xl font-extrabold">This Is an Admin Account</h1>
       <p className="text-muted">Admin accounts run the company, so they do not find, request or offer rides. For that, sign in with your <b className="text-ink">employee account</b>, which is a separate account with its own email.</p>
       <div className="flex flex-wrap justify-center gap-2">
         <Link href={home} className="inline-flex h-11 items-center rounded-2xl bg-ink px-5 text-sm font-extrabold text-white hover:bg-ink-2">Go to my admin tools</Link>
@@ -240,7 +269,7 @@ function AdminAccountNotice({ home, onSignOut }: { home: string; onSignOut: () =
 }
 
 /** The avatar at the top right opens your account menu (profile, password, security…) and Sign out, like a ride app. */
-function ProfileMenu({ name, email, persona, company, items, path, hasPhoto, onSignOut }: { name: string; email: string; persona: string; company: string | null; items: { href: string; label: string; icon: IconName }[]; path: string; hasPhoto: boolean; onSignOut: () => void }) {
+function ProfileMenu({ name, email, persona, company, items, path, hasPhoto, verified, onSignOut }: { name: string; email: string; persona: string; company: string | null; items: { href: string; label: string; icon: IconName }[]; path: string; hasPhoto: boolean; verified?: boolean; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -266,14 +295,14 @@ function ProfileMenu({ name, email, persona, company, items, path, hasPhoto, onS
   return (
     <div ref={box} className="relative">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Your account" className={`flex items-center gap-2 rounded-full p-0.5 pr-2 transition-all hover:bg-surface-2 ${open ? "bg-surface-2 ring-2 ring-lime" : ""}`}>
-        <Avatar name={name} tone="lime" size={36} photoUrl={photo} />
+        <Avatar name={name} tone="lime" size={36} photoUrl={photo} verified={verified} />
         <Icon name="chevronDown" size={16} className={`hidden text-muted transition-transform sm:block ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <div role="menu" className="absolute right-0 top-12 z-50 w-[300px] animate-rise overflow-hidden rounded-[24px] bg-white shadow-lift ring-1 ring-line">
           <div className="relative flex items-center gap-3 overflow-hidden bg-ink p-4 text-white">
             <span aria-hidden="true" className="pointer-events-none absolute -right-10 -top-12 h-32 w-32 rounded-full bg-lime/20 blur-2xl" />
-            <Avatar name={name} tone="lime" size={52} photoUrl={photo} />
+            <Avatar name={name} tone="lime" size={52} photoUrl={photo} verified={verified} />
             <span className="relative min-w-0 flex-1">
               <span className="block truncate text-base font-extrabold">{name}</span>
               <span className="block truncate text-xs text-[#B8C2D6]">{email}</span>

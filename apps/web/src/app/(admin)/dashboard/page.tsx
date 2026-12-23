@@ -9,6 +9,10 @@ import { Badge, Skeleton } from "@/components/ui";
 import { Icon } from "@/components/icons";
 
 interface Booking { id: string; status: string; ride: { id: string; departAt: string; status: string; from: string; to: string; driverName: string } }
+interface Req { id: string; status: string; pickupLabel: string; ride: { id: string; departAt: string; from: string; to: string; driverName: string } }
+/** Past trips, only what "My impact" needs. */
+interface PastTrip { status: string; ride: { departAt: string; distanceMeters: number | null } }
+interface PastDrive { status: string; departAt: string; distanceMeters: number | null; ridersCarried: number }
 interface Driving { id: string; originLabel: string; destinationLabel: string; departAt: string; seatsBooked: number; seatsTotal: number; status: string; pendingRequests: number }
 interface Data {
   bookings: Booking[];
@@ -17,6 +21,7 @@ interface Data {
   unreadNotices: number;
   stats: { key: string; label: string; value: number | string }[];
   week: { date: string; status: string | null; toOffice: { state: string }; toHome: { state: string } }[];
+  requests: Req[];
 }
 
 const LIVE = ["SCHEDULED", "FULL", "IN_PROGRESS"];
@@ -37,21 +42,42 @@ export default function DashboardPage() {
       apiWithMeta<unknown[], { unread: number }>("GET", "/me/notifications").catch(() => ({ data: [], meta: { unread: 0 } })),
       api<{ tiles: Data["stats"] }>("GET", "/me/highlights").catch(() => ({ tiles: [] as Data["stats"] })),
       api<Data["week"]>("GET", "/me/commute?days=7").catch(() => [] as Data["week"]),
+      api<Req[]>("GET", "/me/requests").catch(() => [] as Req[]),
     ]).then(
-      ([bookings, driving, chat, notices, hl, week]) =>
-        setData({ bookings, driving, unreadChat: chat.total, unreadNotices: notices.meta.unread, stats: hl.tiles.slice(0, 4), week }),
+      ([bookings, driving, chat, notices, hl, week, requests]) =>
+        setData({ bookings, driving, unreadChat: chat.total, unreadNotices: notices.meta.unread, stats: hl.tiles.slice(0, 4), week, requests }),
       () => setFailed(true),
     );
   }, [org]);
+
+  // My month: km covered in shared rides, from my trips as a rider and the riders I carried as a driver.
+  const [impact, setImpact] = useState<{ km: number; trips: number; drives: number; carried: number } | null>(null);
+  useEffect(() => {
+    if (!org || !features.share) return;
+    const start = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+    const inMonth = (iso: string) => new Date(iso).getTime() >= start;
+    Promise.all([
+      api<PastTrip[]>("GET", "/me/bookings/history").catch(() => [] as PastTrip[]),
+      api<PastDrive[]>("GET", "/rides/driving/history").catch(() => [] as PastDrive[]),
+    ]).then(([rode, drove]) => {
+      const trips = rode.filter((b) => b.status === "COMPLETED" && inMonth(b.ride.departAt));
+      const drives = drove.filter((r) => r.status === "COMPLETED" && inMonth(r.departAt));
+      const m = trips.reduce((n, b) => n + (b.ride.distanceMeters ?? 0), 0) + drives.reduce((n, r) => n + (r.distanceMeters ?? 0) * r.ridersCarried, 0);
+      setImpact({ km: Math.round(m / 1000), trips: trips.length, drives: drives.length, carried: drives.reduce((n, r) => n + r.ridersCarried, 0) });
+    });
+  }, [org, features.share]);
 
   const first = (me?.user.name ?? "").split(" ")[0];
   const upcoming = data
     ? [
         ...data.bookings.filter((b) => ["CONFIRMED", "BOARDED"].includes(b.status) && LIVE.includes(b.ride.status)).map((b) => ({ key: b.id, rideId: b.ride.id, role: "Rider" as const, from: b.ride.from, to: b.ride.to, at: b.ride.departAt, status: b.ride.status, sub: `Driver ${b.ride.driverName}`, href: "/trips" })),
         ...data.driving.filter((r) => LIVE.includes(r.status)).map((r) => ({ key: r.id, rideId: r.id, role: "Driver" as const, from: r.originLabel, to: r.destinationLabel, at: r.departAt, status: r.status, sub: `${r.seatsBooked}/${r.seatsTotal} seats booked`, href: `/drive/rides/${r.id}` })),
+        ...data.requests.filter((r) => r.status === "PENDING").map((r) => ({ key: r.id, rideId: r.ride.id, role: "Waiting" as const, from: r.ride.from, to: r.ride.to, at: r.ride.departAt, status: "PENDING", sub: `Asked ${r.ride.driverName} for a seat`, href: "/trips?section=waitlist" })),
       ].sort((a, b) => a.at.localeCompare(b.at))
     : [];
-  const next = upcoming[0];
+  // The next ride is a booked one (or one I drive); a request still waiting for a driver goes in the list below.
+  const next = upcoming.find((u) => u.role !== "Waiting");
+  const rest = upcoming.filter((u) => u !== next);
   const pendingRequests = data?.driving.reduce((n, r) => n + (LIVE.includes(r.status) ? r.pendingRequests : 0), 0) ?? 0;
 
   const hour = new Date().getHours();
@@ -92,9 +118,9 @@ export default function DashboardPage() {
         {data && data.stats.length > 0 && (
           <div className="relative mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {data.stats.map((t) => (
-              <div key={t.key} className="rounded-2xl bg-white/[.06] p-4 ring-1 ring-white/10">
-                <span className="block text-2xl font-extrabold tabular-nums">{t.value}</span>
-                <span className="text-xs font-bold text-[#B8C2D6]">{t.label}</span>
+              <div key={t.key} className="rounded-2xl bg-white/[.08] p-4 ring-1 ring-white/15 sm:p-5">
+                <span className="block text-3xl font-extrabold tabular-nums sm:text-4xl">{t.value}</span>
+                <span className="mt-1 block text-sm font-extrabold capitalize text-white/90 sm:text-base">{t.label}</span>
               </div>
             ))}
           </div>
@@ -147,21 +173,37 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {upcoming.length > 1 && (
+            {rest.length > 0 && (
               <div className="flex flex-col gap-2 rounded-[26px] bg-white p-5 shadow-soft ring-1 ring-line/60">
-                <h2 className="flex items-center gap-2 font-extrabold"><Icon name="clock" size={16} /> Coming up</h2>
-                {upcoming.slice(1, 5).map((u) => (
+                <h2 className="flex items-center gap-2 font-extrabold"><Icon name="clock" size={16} /> Upcoming Rides</h2>
+                {rest.slice(0, 3).map((u) => (
                   <Link key={u.key} href={u.href} className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface px-3 py-2.5 transition-colors hover:bg-surface-2">
-                    <Badge tone="neutral">{u.role}</Badge>
+                    <Badge tone={u.role === "Waiting" ? "warning" : "neutral"} dot={u.role === "Waiting"}>{u.role === "Waiting" ? "waiting for driver" : u.role}</Badge>
                     <span className="min-w-0 flex-1 truncate text-sm font-extrabold">{u.from} → {u.to}</span>
                     <span className="text-xs font-bold text-muted">{fmtWhen(u.at)}</span>
                   </Link>
                 ))}
+                {rest.length > 3 && <Link href="/trips" className="w-fit text-sm font-extrabold underline">Show more ({rest.length - 3} more)</Link>}
+                <Link href="/trips?section=history" className="w-fit text-xs font-bold text-muted underline">Ride history</Link>
               </div>
             )}
           </div>
 
           <div className="flex flex-col gap-4">
+            {features.share && impact && (
+              <div className="flex flex-col gap-3 rounded-[26px] bg-lime/30 p-5 ring-1 ring-lime/60">
+                <span className="flex items-center gap-2 font-extrabold"><Icon name="route" size={16} /> My month in shared rides</span>
+                <span className="grid grid-cols-2 gap-3">
+                  <span className="rounded-2xl bg-white/80 p-3"><span className="block text-3xl font-extrabold tabular-nums">{impact.km}</span><span className="block text-sm font-extrabold text-ink/75">Km covered</span></span>
+                  <span className="rounded-2xl bg-white/80 p-3"><span className="block text-3xl font-extrabold tabular-nums">{impact.trips + impact.drives}</span><span className="block text-sm font-extrabold text-ink/75">{impact.trips + impact.drives === 1 ? "Ride completed" : "Rides completed"}</span></span>
+                </span>
+                <span className="text-sm font-semibold text-ink/75">
+                  {impact.trips || impact.carried
+                    ? [impact.trips && `${impact.trips} ${impact.trips === 1 ? "trip" : "trips"} as a rider`, impact.drives && `${impact.drives} ${impact.drives === 1 ? "ride" : "rides"} driven`, impact.carried && `${impact.carried} ${impact.carried === 1 ? "rider" : "riders"} carried`].filter(Boolean).join(" · ") + "."
+                    : "Share a ride this month and see it add up here."}
+                </span>
+              </div>
+            )}
             {features.share && data.week.length > 0 && (
               <Link href="/commute" className="flex flex-col gap-3 rounded-[26px] bg-white p-5 shadow-soft ring-1 ring-line/60 transition-shadow hover:shadow-lift">
                 <span className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 font-extrabold"><Icon name="calendar" size={16} /> My week</span><span className="text-xs font-bold text-muted underline">Plan</span></span>
@@ -171,14 +213,14 @@ export default function DashboardPage() {
                     const ride = [d.toOffice.state, d.toHome.state].includes("BOOKED");
                     return (
                       <span key={d.date} className={`relative flex flex-col items-center gap-0.5 rounded-2xl py-2 ${weekTone(d.status)}`}>
-                        <span className="text-[10px] font-extrabold uppercase opacity-80">{dt.toLocaleDateString("en-IN", { weekday: "short" }).slice(0, 2)}</span>
-                        <span className="text-sm font-extrabold">{dt.getUTCDate()}</span>
+                        <span className="text-xs font-extrabold uppercase opacity-90">{dt.toLocaleDateString("en-IN", { weekday: "short" }).slice(0, 2)}</span>
+                        <span className="text-base font-extrabold">{dt.getUTCDate()}</span>
                         {ride && <span className="h-1.5 w-1.5 rounded-full bg-lime" />}
                       </span>
                     );
                   })}
                 </span>
-                <span className="text-xs text-muted">Dark = ride day · orange = leave · lime dot = ride booked</span>
+                <span className="text-sm font-semibold text-muted">Dark = ride day · orange = leave · lime dot = ride booked</span>
               </Link>
             )}
             <div className="grid grid-cols-3 gap-3">
@@ -190,7 +232,7 @@ export default function DashboardPage() {
                 <Link key={t.k} href={t.href} className="flex flex-col items-center gap-1 rounded-[22px] bg-white p-4 text-center shadow-soft ring-1 ring-line/60 transition-all hover:-translate-y-0.5 hover:shadow-lift">
                   <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${t.v ? "bg-lime" : "bg-surface-2"}`}><Icon name={t.icon} size={18} /></span>
                   <span className="text-2xl font-extrabold tabular-nums">{t.v}</span>
-                  <span className="text-[11px] font-bold text-muted">new {t.k}</span>
+                  <span className="text-sm font-extrabold text-ink/75">New {t.k}</span>
                 </Link>
               ))}
             </div>

@@ -51,7 +51,7 @@ export default function Welcome() {
           <div className="relative grid items-center gap-12 px-6 py-14 sm:px-10 lg:grid-cols-2 lg:py-20">
             <div className="flex flex-col gap-6">
               <p className="w-fit rounded-full bg-lime px-3 py-1 text-xs font-extrabold uppercase tracking-[2px] text-ink">Carpool for companies</p>
-              <h1 className="text-5xl font-extrabold leading-[1.05] tracking-tight sm:text-6xl">Ride to work with <span className="text-lime">your team.</span></h1>
+              <h1 className="text-5xl font-extrabold leading-[1.05] tracking-tight sm:text-6xl">Ride to Work with <span className="text-lime">your team.</span></h1>
               <p className="max-w-lg text-lg text-[#B8C2D6]">Colleagues already driving your way, verified by HR. Share the seat, cut the commute, and cut the cars on the road.</p>
               <div className="flex flex-wrap gap-3">
                 <Link href="/sign-up" className="inline-flex h-14 items-center gap-2 rounded-full bg-lime px-8 text-base font-extrabold text-ink shadow-[0_10px_28px_rgba(200,245,96,.35)] transition-transform hover:-translate-y-0.5">Sign up <Arrow /></Link>
@@ -71,7 +71,7 @@ export default function Welcome() {
 
       <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
         <p className="text-xs font-extrabold uppercase tracking-[3px] text-muted">For everyone at work</p>
-        <h2 className="mt-2 text-3xl font-extrabold sm:text-4xl">Choose how you use RYDO</h2>
+        <h2 className="mt-2 text-3xl font-extrabold sm:text-4xl">Choose How You Use RYDO</h2>
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {tiles.map((t) => (
             <div key={t.id} id={t.id} className={`group flex scroll-mt-24 flex-col gap-4 rounded-[28px] p-7 shadow-soft transition-all hover:-translate-y-1 hover:shadow-lift ${t.tone}`}>
@@ -97,7 +97,7 @@ export default function Welcome() {
 
       <section className="mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2">
         <div>
-          <h2 className="text-3xl font-extrabold sm:text-4xl">Safety, built in</h2>
+          <h2 className="text-3xl font-extrabold sm:text-4xl">Safety, Built In</h2>
           <p className="mt-3 max-w-md text-muted">Commuting with colleagues should feel safe from the first tap. These protections are part of every ride.</p>
         </div>
         <ul className="grid gap-3 sm:grid-cols-2">
@@ -108,7 +108,7 @@ export default function Welcome() {
       </section>
 
       <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
-        <h2 className="text-3xl font-extrabold sm:text-4xl">How it works</h2>
+        <h2 className="text-3xl font-extrabold sm:text-4xl">How It Works</h2>
         <ol className="mt-8 grid gap-4 md:grid-cols-3">
           {steps.map(([t, d], i) => (
             <li key={t} className="relative rounded-[28px] bg-white p-7 shadow-soft ring-1 ring-line/70">
@@ -123,7 +123,7 @@ export default function Welcome() {
       <section className="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
         <div className="relative overflow-hidden rounded-[36px] bg-ink px-8 py-14 text-white sm:px-14">
           <span aria-hidden="true" className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-lime/15 blur-3xl" />
-          <h2 className="relative max-w-xl text-3xl font-extrabold sm:text-4xl">Bring RYDO to your company</h2>
+          <h2 className="relative max-w-xl text-3xl font-extrabold sm:text-4xl">Bring RYDO to Your Company</h2>
           <p className="relative mt-3 max-w-xl text-[#B8C2D6]">Tell us about your company. The RYDO team sets up your offices and admins, and your employees sign in with their work email.</p>
           <div className="relative mt-7 flex flex-wrap gap-3">
             <Link href="/contact" className="inline-flex h-12 items-center gap-2 rounded-full bg-lime px-7 font-extrabold text-ink hover:bg-lime-hover">Contact us <Arrow /></Link>

@@ -10,7 +10,8 @@ import { GoogleButton, OrDivider } from "@/components/google-button";
 import { googleAuth } from "@/lib/google-auth";
 import { clearEnd, readEnd } from "@/lib/session-end";
 
-type Mode = "password" | "email" | "code";
+/** "check": step 1, the email's company domain is checked first; the password or code steps only open when it is on RYDO. */
+type Mode = "check" | "password" | "email" | "code";
 
 const noSubscribe = () => () => undefined;
 
@@ -19,7 +20,7 @@ export default function SignInPage() {
   // Why we are here: the website signs out after 2 hours without use, or the sign-in was ended elsewhere.
   const endReason = useSyncExternalStore(noSubscribe, readEnd, () => null);
   const { reload } = useSession();
-  const [mode, setMode] = useState<Mode>("password");
+  const [mode, setMode] = useState<Mode>("check");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -46,7 +47,12 @@ export default function SignInPage() {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (mode === "password") {
+    if (mode === "check") {
+      run(async () => {
+        await api("POST", "/auth/check-email", { email });
+        setMode("password");
+      });
+    } else if (mode === "password") {
       run(async () => {
         await api("POST", "/auth/password/login", { email, password, client: "WEB" });
         await finish();
@@ -68,6 +74,11 @@ export default function SignInPage() {
     setMode(m);
     setError(undefined);
     setCode("");
+  };
+
+  const changeEmail = () => {
+    switchTo("check");
+    setPassword("");
   };
 
   return (
@@ -103,8 +114,16 @@ export default function SignInPage() {
           </p>
         )}
         <form className="mt-6 flex flex-col gap-4" onSubmit={submit}>
-          {mode !== "code" && (
+          {mode === "check" && (
             <Input id="email" label="Work email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
+          )}
+          {(mode === "password" || mode === "email") && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-line px-4 py-3 text-sm">
+              <span className="truncate font-bold">{email}</span>
+              <button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={changeEmail}>
+                Change
+              </button>
+            </div>
           )}
           {mode === "password" && (
             <Input id="password" label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -118,18 +137,20 @@ export default function SignInPage() {
             </p>
           )}
           <Button type="submit" loading={busy} className="h-12">
-            {busy ? "Please wait…" : mode === "email" ? "Send code" : "Sign in"}
+            {busy ? "Please wait…" : mode === "check" ? "Continue" : mode === "email" ? "Send code" : "Sign in"}
           </Button>
           {mode === "password" && (
             <Link href="/forgot-password" className="text-center text-sm font-bold text-muted underline">
               Forgot password?
             </Link>
           )}
-          <button type="button" className="min-h-11 text-sm font-bold underline" onClick={() => switchTo(mode === "password" ? "email" : "password")}>
-            {mode === "password" ? "Sign in with an email code instead" : "Sign in with a password instead"}
-          </button>
+          {mode !== "check" && (
+            <button type="button" className="min-h-11 text-sm font-bold underline" onClick={() => switchTo(mode === "password" ? "email" : "password")}>
+              {mode === "password" ? "Sign in with an email code instead" : "Sign in with a password instead"}
+            </button>
+          )}
         </form>
-        {mode !== "code" && (
+        {mode === "check" && (
           <div className="mt-5 flex flex-col gap-4">
             <OrDivider />
             <GoogleButton

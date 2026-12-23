@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { RIDE_PREFERENCE_KEYS, RIDE_PREFERENCE_LABEL, type RidePreferences } from "@rydo/shared";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { Badge, Button, Input, Notice, Select } from "@/components/ui";
@@ -19,6 +20,21 @@ export default function ProfilePage() {
   const [pMsg, setPMsg] = useState<Msg>();
   const [pFields, setPFields] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+
+  // Comfort wishes for rides I take; drivers who meet them rank a little higher and say so.
+  const [wishes, setWishes] = useState<RidePreferences | null>(null);
+  useEffect(() => {
+    if (org) api<RidePreferences>("GET", "/me/ride-preferences").then(setWishes, () => setWishes({}));
+  }, [org]);
+  async function toggleWish(k: (typeof RIDE_PREFERENCE_KEYS)[number]) {
+    const next = !wishes?.[k];
+    setWishes((w) => ({ ...(w ?? {}), [k]: next }));
+    try {
+      setWishes(await api<RidePreferences>("PATCH", "/me/ride-preferences", { [k]: next }));
+    } catch {
+      setWishes((w) => ({ ...(w ?? {}), [k]: !next }));
+    }
+  }
 
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState("");
@@ -90,6 +106,7 @@ export default function ProfilePage() {
         <ul className="sticky top-[84px] flex flex-col gap-1 rounded-[22px] bg-white p-2 shadow-soft">
           {[
             { id: "profile", t: "Profile", show: true },
+            { id: "wishes", t: "Ride wishes", show: !!org },
             { id: "email", t: "Email", show: true },
             { id: "work", t: "Work details", show: !!org },
             { id: "private", t: "Private details", show: !!org },
@@ -121,6 +138,21 @@ export default function ProfilePage() {
             </div>
           </form>
         </Section>
+
+        {org && (
+          <Section id="wishes" icon="car" title="Ride Wishes" sub="What you like in a ride. Drivers whose ride rules match show it on their ride, and come a little higher in Find a ride.">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Ride wishes">
+              {RIDE_PREFERENCE_KEYS.map((k) => {
+                const on = !!wishes?.[k];
+                return (
+                  <button key={k} type="button" aria-pressed={on} disabled={!wishes} onClick={() => toggleWish(k)} className={`h-10 rounded-full px-4 text-sm font-extrabold transition-colors ${on ? "bg-ink text-lime" : "bg-surface-2 text-muted hover:text-ink"}`}>
+                    {on ? "✓ " : ""}{RIDE_PREFERENCE_LABEL[k]}
+                  </button>
+                );
+              })}
+            </div>
+          </Section>
+        )}
 
         <Section id="email" icon="shield" title="Email" sub={emailState?.email ?? me?.user.email} aside={emailState && <Badge tone={emailState.verified ? "success" : "warning"}>{emailState.verified ? "Verified" : "Not verified"}</Badge>}>
           {emailState?.verified ? (

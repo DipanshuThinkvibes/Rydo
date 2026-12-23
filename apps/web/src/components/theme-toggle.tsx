@@ -15,9 +15,11 @@ function read(): ThemeChoice {
   }
 }
 
+const deviceDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
+
 /** Applies the choice to <html data-theme>. "system" follows the device setting. */
 function applyTheme(choice: ThemeChoice) {
-  const dark = choice === "dark" || (choice === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const dark = choice === "dark" || (choice === "system" && deviceDark());
   document.documentElement.dataset.theme = dark ? "dark" : "light";
 }
 
@@ -32,8 +34,18 @@ function setTheme(choice: ThemeChoice) {
   listeners.forEach((l) => l());
 }
 
+// When the device switches between light and dark while RYDO is open, follow it (unless the person picked one).
+let watching = false;
 const subscribe = (cb: () => void) => {
   listeners.add(cb);
+  if (!watching && typeof window !== "undefined") {
+    watching = true;
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+      if (read() !== "system") return;
+      applyTheme("system");
+      listeners.forEach((l) => l());
+    });
+  }
   return () => void listeners.delete(cb);
 };
 
@@ -59,7 +71,11 @@ const Moon = () => (
 export function ThemeToggle({ className = "" }: { className?: string }) {
   const { dark } = useTheme();
   return (
-    <button type="button" onClick={() => setTheme(dark ? "light" : "dark")} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"} className={`inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-surface-2 ${className}`}>
+    <button type="button" onClick={() => {
+        // Picking the same mode as the device goes back to following the device.
+        const next = dark ? "light" : "dark";
+        setTheme((next === "dark") === deviceDark() ? "system" : next);
+      }} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"} className={`inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-surface-2 ${className}`}>
       {dark ? <Sun /> : <Moon />}
     </button>
   );

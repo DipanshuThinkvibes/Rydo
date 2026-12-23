@@ -6,13 +6,14 @@ import { useSearchParams } from "next/navigation";
 import { api, apiWithMeta } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fmtWhen } from "@/lib/format";
-import { actionLabel, type AuditRow, type Client } from "@/lib/platform-types";
+import { type AuditRow, type Client } from "@/lib/platform-types";
+import { actionName, activityChanges, activityTitle } from "@/lib/activity";
 import { Badge, Button, EmptyState, Notice, PageHeader, Skeleton, fieldClass } from "@/components/ui";
 import { Icon } from "@/components/icons";
 
 export default function ActivityPage() {
   return (
-    <Suspense fallback={<Skeleton className="h-64 max-w-6xl" />}>
+    <Suspense fallback={<Skeleton className="h-64 w-full" />}>
       <Activity />
     </Suspense>
   );
@@ -76,7 +77,7 @@ function Activity() {
   };
 
   return (
-    <section className="flex max-w-6xl flex-col gap-5">
+    <section className="flex w-full flex-col gap-5">
       <PageHeader title="Activity" sub="Every admin action on RYDO, across all clients. Nothing here can be edited or deleted." />
       {error && <Notice tone="error">{error}</Notice>}
 
@@ -93,13 +94,13 @@ function Activity() {
           Action
           <select className={`${fieldClass} px-3`} value={action} onChange={(e) => { setRows(null); setAction(e.target.value); }}>
             <option value="">All actions</option>
-            {actions.map((a) => <option key={a} value={a}>{actionLabel(a)}</option>)}
+            {[...actions].sort((x, y) => actionName(x).localeCompare(actionName(y))).map((a) => <option key={a} value={a}>{actionName(a)}</option>)}
           </select>
         </label>
       </div>
 
       {rows === null && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-14" />)}
-      {rows && rows.length === 0 && <EmptyState icon="clock" title="No activity">Try another client or action.</EmptyState>}
+      {rows && rows.length === 0 && <EmptyState icon="clock" title="No Activity">Try another client or action.</EmptyState>}
       {rows && rows.length > 0 && (
         <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-[22px] bg-white shadow-soft">
           {rows.map((r) => {
@@ -111,23 +112,27 @@ function Activity() {
                     <Icon name={support ? "shield" : r.organization ? "building" : "globe"} size={15} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="font-extrabold">{actionLabel(r.action)}</span>
-                    <span className="text-muted"> · {r.actor?.name ?? "System"}{r.actor?.email ? ` (${r.actor.email})` : ""}</span>
+                    <span className="font-extrabold">{activityTitle(r)}</span>
+                    <span className="block text-sm text-muted">by {r.actor?.name ?? "RYDO (automatic)"}</span>
                   </span>
                   {r.organization ? (
                     <Link href={`/platform/clients/${r.organization.id}`} onClick={(e) => e.stopPropagation()} className="rounded-full bg-surface-2 px-2.5 py-1 text-xs font-extrabold hover:bg-lime">{r.organization.name}</Link>
                   ) : (
                     <Badge tone="ink">RYDO</Badge>
                   )}
-                  <span className="w-36 text-right text-xs text-muted">{fmtWhen(r.createdAt)}</span>
+                  <span className="w-36 text-right text-sm text-muted">{fmtWhen(r.createdAt)}</span>
                   <Icon name="arrowRight" size={14} className={`text-muted transition-transform ${open === r.id ? "rotate-90" : ""}`} />
                 </button>
                 {open === r.id && (
-                  <div className="grid animate-rise gap-3 bg-surface px-5 py-3 text-xs sm:grid-cols-2">
-                    <p className="sm:col-span-2 text-muted">{r.entityType} · {r.entityId}</p>
-                    {r.before != null && <pre className="overflow-x-auto rounded-xl bg-white p-3"><span className="font-bold text-muted">Before{"\n"}</span>{JSON.stringify(r.before, null, 2)}</pre>}
-                    {r.after != null && <pre className="overflow-x-auto rounded-xl bg-white p-3"><span className="font-bold text-muted">After{"\n"}</span>{JSON.stringify(r.after, null, 2)}</pre>}
-                    {r.before == null && r.after == null && <p className="text-muted">No details recorded.</p>}
+                  <div className="animate-rise bg-surface px-5 py-3 text-sm">
+                    {activityChanges(r).length ? (
+                      <ul className="flex flex-col gap-1.5">
+                        {activityChanges(r).map((line) => <li key={line} className="break-words rounded-xl bg-white px-3 py-2">{line}</li>)}
+                      </ul>
+                    ) : (
+                      <p className="text-muted">No more details were kept for this.</p>
+                    )}
+                    {r.actor?.email && <p className="mt-2 text-sm text-muted">Done by {r.actor.name ?? r.actor.email} ({r.actor.email})</p>}
                   </div>
                 )}
               </li>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { api, RequestError } from "@/lib/api";
@@ -13,7 +13,7 @@ interface InviteInfo { company: string; domains: string[]; departments: string[]
 const blank: EmployeeDetails = { fullName: "", workEmail: "", phone: "", idType: "AADHAAR", idNumber: "", employeeId: "", managerName: "", managerEmail: "", department: "", designation: "", office: "" };
 
 /** The form behind an HR invite link. Submitting creates the account at once: no approval step. Links end after 24 hours. */
-export default function JoinPage() {
+function JoinContent() {
   const { token } = useParams<{ token: string }>();
   const router = useRouter();
   const [info, setInfo] = useState<InviteInfo | null>(null);
@@ -61,7 +61,7 @@ export default function JoinPage() {
       <div className="relative mx-auto -mt-16 flex max-w-2xl flex-col gap-6 px-4 pb-16 sm:px-8">
       {problem ? (
         <div className="flex flex-col gap-4 rounded-[28px] bg-white p-6 shadow-soft">
-          <h1 className="text-2xl font-extrabold">This link cannot be used</h1>
+          <h1 className="text-2xl font-extrabold">This Link Cannot Be Used</h1>
           <Notice tone="error">{problem}</Notice>
           <p className="text-sm text-muted">Invite links work for 24 hours. Ask your HR team to send you a new one. If you already have an account, <Link href="/sign-in" className="font-extrabold underline">sign in</Link>.</p>
         </div>
@@ -76,5 +76,13 @@ export default function JoinPage() {
       )}
       </div>
     </main>
+  );
+}
+
+export default function JoinPage() {
+  return (
+    <Suspense fallback={<main className="min-h-screen bg-surface p-6"><div className="mx-auto max-w-2xl pt-24"><Skeleton className="h-96" /></div></main>}>
+      <JoinContent />
+    </Suspense>
   );
 }

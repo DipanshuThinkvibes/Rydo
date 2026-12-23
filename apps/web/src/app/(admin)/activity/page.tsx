@@ -31,11 +31,11 @@ export default function CompanyActivityPage() {
   if (!allowed) return <Notice tone="error">Only company and HR admins can see the activity log.</Notice>;
 
   return (
-    <section className="flex max-w-5xl flex-col gap-5">
-      <PageHeader title="Activity" sub="Every admin action in your company, newest first. It can't be edited or deleted. RYDO support visits show here too." />
+    <section className="flex w-full flex-col gap-5">
+      <PageHeader title="Activity" sub="Every change made by an admin in your company, newest first. It can't be edited or deleted. RYDO support visits show here too. One person's history is on their page under Employees." />
       {error && <Notice tone="error">{error}</Notice>}
       {rows === null && [0, 1, 2].map((i) => <Skeleton key={i} className="h-14" />)}
-      {rows && rows.length === 0 && <EmptyState icon="clock" title="No activity yet" />}
+      {rows && rows.length === 0 && <EmptyState icon="clock" title="No Activity Yet" />}
       {rows && rows.length > 0 && (
         <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-[22px] bg-white shadow-soft">
           {rows.map((r) => {
@@ -43,14 +43,14 @@ export default function CompanyActivityPage() {
             const alert = r.action.startsWith("SOS_") || r.action.startsWith("SUPPORT_");
             return (
               <li key={r.id}>
-                <button type="button" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id} className="flex w-full flex-wrap items-center gap-3 px-5 py-3 text-left text-sm transition-colors hover:bg-surface">
+                <button type="button" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id} className="flex w-full flex-wrap items-center gap-3 px-5 py-4 text-left text-base transition-colors hover:bg-surface">
                   <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${alert ? "bg-warning-bg text-warning" : "bg-surface-2"}`}><Icon name={alert ? "shield" : "clock"} size={15} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="font-extrabold">{actionLabel(r.action)}</span>
                     <span className="text-muted"> · {r.actor?.name ?? "System"}</span>
                   </span>
                   {rydo && <Badge tone="ink">RYDO</Badge>}
-                  <span className="w-36 text-right text-xs text-muted">{fmtWhen(r.createdAt)}</span>
+                  <span className="w-44 text-right text-sm font-semibold text-muted">{fmtWhen(r.createdAt)}</span>
                 </button>
                 {open === r.id && (
                   <div className="grid animate-rise gap-3 bg-surface px-5 py-3 text-xs sm:grid-cols-2">

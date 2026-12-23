@@ -210,7 +210,7 @@ export function DriverTrip({ rideId, status, departAt, onChanged, state }: { rid
     return (
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-extrabold">Ready to go?</h2>
+          <h2 className="text-lg font-extrabold">Ready to Go?</h2>
           <p className="text-sm text-muted">{canStart ? "Start the ride when you leave. Riders get a message and can watch your car." : `You can start from ${fmtTime(new Date(startFrom))}.`}</p>
         </div>
         {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}

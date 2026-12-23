@@ -81,7 +81,7 @@ export default function SecurityPage() {
   if (owner)
     return (
       <div className="mx-auto grid w-full max-w-3xl gap-5">
-        <Section icon="check" title="Sign-in checks" sub="How your RYDO owner account is protected.">
+        <Section icon="check" title="Sign-In Checks" sub="How your RYDO owner account is protected.">
           <ul className="flex flex-col gap-2 text-sm">
             <li className="flex items-center justify-between gap-2 rounded-2xl bg-surface p-3"><span className="font-extrabold">Email verified</span><Badge tone={emailState?.verified ? "success" : "warning"}>{emailState?.verified ? "Yes" : "Not yet"}</Badge></li>
             <li className="flex items-center justify-between gap-2 rounded-2xl bg-surface p-3"><span className="font-extrabold">Email code sign-in</span><Badge tone="success">On</Badge></li>
@@ -96,7 +96,7 @@ export default function SecurityPage() {
     <div className="grid gap-5 lg:grid-cols-5">
       <div className="flex flex-col gap-5 lg:col-span-2">
 
-        <Section icon="check" title="Sign-in checks">
+        <Section icon="check" title="Sign-In Checks">
           <ul className="flex flex-col gap-2 text-sm">
             <li className="flex items-center justify-between gap-2 rounded-2xl bg-surface p-3"><span className="font-extrabold">Email verified</span><Badge tone={emailState?.verified ? "success" : "warning"}>{emailState?.verified ? "Yes" : "Not yet"}</Badge></li>
             <li className="flex items-center justify-between gap-2 rounded-2xl bg-surface p-3"><span className="font-extrabold">Email code sign-in</span><Badge tone="success">On</Badge></li>
@@ -106,7 +106,7 @@ export default function SecurityPage() {
       </div>
 
       <div className="flex flex-col gap-5 lg:col-span-3">
-        <Section icon="laptop" title="Where you are signed in" sub="Your current device, other devices that are signed in, and recent sessions that ended.">
+        <Section icon="laptop" title="Where You Are Signed In" sub="Your current device, other devices that are signed in, and recent sessions that ended.">
           {sessions === null && <Skeleton className="h-28" />}
 
           {here && (
@@ -130,7 +130,7 @@ export default function SecurityPage() {
           {sessions && (
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold">Other devices <span className="ml-1 rounded-full bg-surface-2 px-2 py-0.5 text-xs">{others.length}</span></h3>
+                <h3 className="text-sm font-extrabold">Other Devices <span className="ml-1 rounded-full bg-surface-2 px-2 py-0.5 text-xs">{others.length}</span></h3>
                 {others.length > 0 && <Button variant="ghost" className="h-9" loading={busy === "others"} onClick={() => signOut("others")}>Sign out all others</Button>}
               </div>
               {others.length === 0 ? (

@@ -38,13 +38,13 @@ export function MismatchDialog({ bookingId, role, who, onClose, onDone }: { book
         {done ? (
           <>
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-success-bg text-success"><Icon name="check" size={22} /></span>
-            <h2 className="text-xl font-extrabold">Your report was sent</h2>
+            <h2 className="text-xl font-extrabold">Your Report Was Sent</h2>
             <p className="text-sm text-muted">The ride was cancelled and there is no penalty for you. {who} got a warning and your company HR was told.{role === "RIDER" ? " You can search again to find another driver." : ""}</p>
             <Button className="h-12" onClick={onDone}>{role === "RIDER" ? "Find another ride" : "Done"}</Button>
           </>
         ) : (
           <>
-            <h2 className="text-xl font-extrabold">Something does not match?</h2>
+            <h2 className="text-xl font-extrabold">Something Does Not Match?</h2>
             <p className="text-sm text-muted">Tell us what is wrong with {who}. Do not get in or let them in if you are not sure.</p>
             <div role="radiogroup" aria-label="What is wrong" className="flex flex-col gap-2">
               {options.map((o) => (

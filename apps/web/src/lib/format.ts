@@ -7,7 +7,9 @@ export const fmtKm = (m: number | null | undefined) => (m == null ? "" : `${(m /
 export const fmtMin = (s: number | null | undefined) => (s == null ? "" : `${Math.round(s / 60)} min`);
 
 /** YYYY-MM-DD in India time, n days from today. */
-export const isoDay = (offset = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date(Date.now() + offset * 86_400_000));
+/** The time right now as "HH:MM" (24-hour), in the same time zone as the dates. */
+export const nowHHMM = () => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TZ }).format(new Date());
+export const isoDay =(offset = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date(Date.now() + offset * 86_400_000));
 
 /** The next weekday (Mon–Fri) from tomorrow on. */
 export function nextWorkday() {

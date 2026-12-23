@@ -61,7 +61,7 @@ export function ClientStructure({ orgId }: { orgId: string }) {
     <div className="grid gap-6 lg:grid-cols-2">
       <Card className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-lg font-extrabold"><Icon name="building" size={18} /> Office locations <Badge tone="neutral">{offices?.length ?? 0}</Badge></h2>
+          <h2 className="flex items-center gap-2 text-lg font-extrabold"><Icon name="building" size={18} /> Office Locations <Badge tone="neutral">{offices?.length ?? 0}</Badge></h2>
           {!adding && <Button variant="soft" className="h-9" onClick={() => setAdding(true)}><Icon name="plus" size={16} /> Add area</Button>}
         </div>
         {adding && (

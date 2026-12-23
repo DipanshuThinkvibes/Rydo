@@ -103,7 +103,7 @@ export default function DriversPage() {
   if (!can("ORG_ADMIN", "HR_ADMIN")) return <p className="text-muted">Only HR and Org Admins review drivers.</p>;
 
   return (
-    <section className="flex max-w-4xl flex-col gap-5">
+    <section className="flex w-full flex-col gap-5">
       <PageHeader title="Drivers" sub="Drivers appear here after their vehicle has passed the vehicle check. Review the papers, then approve. Every document you open is logged." />
       <div className="w-fit">
         <Segmented label="Show" value={tab} onChange={setTab} options={tabs.map((t) => ({ value: t.key, label: t.label }))} />
@@ -216,7 +216,7 @@ function DriverCard({ driver: d, busy, onView, act }: { driver: Driver; busy: bo
               </td>
               <td className="py-3">
                 <Badge tone={doc.status === "APPROVED" ? "success" : doc.status === "PENDING" ? "warning" : "neutral"}>{doc.status.toLowerCase()}</Badge>
-                {doc.rejectReason && doc.status === "REJECTED" && <span className="block text-xs text-muted">“{doc.rejectReason}”</span>}
+                {doc.rejectReason && doc.status === "REJECTED" && <span className="block text-sm text-muted">“{doc.rejectReason}”</span>}
               </td>
               <td className="py-3 text-right">
                 <Button variant="ghost" className="h-9" onClick={() => onView(doc)}>{doc.hasBack ? "View front" : "View"}</Button>

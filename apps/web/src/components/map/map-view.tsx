@@ -9,7 +9,15 @@ import { loadGoogleMaps, mapsAuthFailed, onMapsAuthFailure } from "./google-load
  * Vendor-neutral map for RYDO pages. Pages pass routes and markers; only this folder talks to Google.
  * Swapping the map vendor later means rewriting this file and google-loader.ts, nothing else.
  */
-export type MarkerKind = "start" | "end" | "pickup" | "drop" | "rider" | "request" | "office" | "me" | "sos";
+export type MarkerKind = "start" | "end" | "pickup" | "drop" | "rider" | "request" | "office" | "me" | "sos" | "car" | "bike";
+/** Small car and bike icons (rides passing nearby). They never move the view. */
+const AMBIENT: MarkerKind[] = ["car", "bike"];
+/** A shaded circle, e.g. the area around a pickup. */
+export interface MapCircle {
+  id: string;
+  center: LatLng;
+  radius: number;
+}
 /** A moving car. Kept apart from markers so it glides instead of the map redrawing. */
 export interface MapVehicle {
   id: string;
@@ -43,6 +51,7 @@ const MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAP_ID || "DEMO_MAP_ID";
 interface Props {
   routes?: MapRoute[];
   markers?: MapMarker[];
+  circles?: MapCircle[];
   /** Fit the view to this route or marker when it changes (e.g. the selected card). */
   focusId?: string | null;
   vehicles?: MapVehicle[];
@@ -56,21 +65,21 @@ interface Props {
   children?: React.ReactNode;
 }
 
-type Drawn = { lines: google.maps.Polyline[]; pins: google.maps.marker.AdvancedMarkerElement[]; timer?: ReturnType<typeof setInterval> };
+type Drawn = { lines: google.maps.Polyline[]; pins: google.maps.marker.AdvancedMarkerElement[]; circles: google.maps.Circle[]; timer?: ReturnType<typeof setInterval> };
 
-export function MapView({ routes = [], markers = [], focusId = null, vehicles = [], followId = null, onSelect, onMarkerMove, gesture = "cooperative", className = "", children }: Props) {
+export function MapView({ routes = [], markers = [], circles = [], focusId = null, vehicles = [], followId = null, onSelect, onMarkerMove, gesture = "cooperative", className = "", children }: Props) {
   const cars = useRef(new Map<string, { pin: google.maps.marker.AdvancedMarkerElement; el: HTMLElement; from: LatLng; to: LatLng; cur: LatLng; t0: number }>());
   const raf = useRef<number | null>(null);
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
   const Pin = useRef<typeof google.maps.marker.AdvancedMarkerElement | null>(null);
-  const drawn = useRef<Drawn>({ lines: [], pins: [] });
-  const latest = useRef({ routes, markers, onSelect, onMarkerMove, focusId });
+  const drawn = useRef<Drawn>({ lines: [], pins: [], circles: [] });
+  const latest = useRef({ routes, markers, circles, onSelect, onMarkerMove, focusId });
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const gestureRef = useRef(gesture);
 
   useEffect(() => {
-    latest.current = { routes, markers, onSelect, onMarkerMove, focusId };
+    latest.current = { routes, markers, circles, onSelect, onMarkerMove, focusId };
   });
 
   // Create the map once.
@@ -107,8 +116,9 @@ export function MapView({ routes = [], markers = [], focusId = null, vehicles = 
   const drawKey = [
     routes.map((r) => `${r.id}${r.active ? "*" : ""}${r.preview ? "~" : ""}:${r.path.length}`).join("|"),
     markers.map((m) => `${m.id}:${m.kind}:${m.active ? 1 : 0}:${m.label ?? ""}:${m.at.lat.toFixed(5)},${m.at.lng.toFixed(5)}`).join("|"),
+    circles.map((c) => `${c.id}:${c.radius}:${c.center.lat.toFixed(5)},${c.center.lng.toFixed(5)}`).join("|"),
   ].join("#");
-  const fitKey = [routes.map((r) => `${r.id}:${r.path.length}`).join("|"), markers.map((m) => `${m.id}:${m.at.lat.toFixed(4)},${m.at.lng.toFixed(4)}`).join("|")].join("#");
+  const fitKey = [routes.map((r) => `${r.id}:${r.path.length}`).join("|"), markers.filter((m) => !AMBIENT.includes(m.kind)).map((m) => `${m.id}:${m.at.lat.toFixed(4)},${m.at.lng.toFixed(4)}`).join("|"), circles.map((c) => `${c.radius}:${c.center.lat.toFixed(4)},${c.center.lng.toFixed(4)}`).join("|")].join("#");
 
   // Draw routes and pins.
   useEffect(() => {
@@ -116,8 +126,10 @@ export function MapView({ routes = [], markers = [], focusId = null, vehicles = 
     const PinCtor = Pin.current;
     if (state !== "ready" || !m || !PinCtor) return;
     const g = google.maps;
-    const { routes: rs, markers: ms } = latest.current;
+    const { routes: rs, markers: ms, circles: cs } = latest.current;
     const d = drawn.current;
+    d.circles.forEach((c) => c.setMap(null));
+    d.circles = cs.map((c) => new g.Circle({ map: m, center: c.center, radius: c.radius, strokeColor: "#0B1426", strokeOpacity: 0.55, strokeWeight: 1.5, fillColor: "#C8F560", fillOpacity: 0.16, clickable: false, zIndex: 0 }));
     d.lines.forEach((l) => l.setMap(null));
     d.pins.forEach((p) => (p.map = null));
     if (d.timer) clearInterval(d.timer);
@@ -223,7 +235,7 @@ export function MapView({ routes = [], markers = [], focusId = null, vehicles = 
   // Fit the view when the set of things changes, or to the focused item.
   useEffect(() => {
     if (state !== "ready" || !map.current) return;
-    fitTo(map.current, latest.current.routes, latest.current.markers, latest.current.focusId);
+    fitTo(map.current, latest.current.routes, latest.current.markers, latest.current.focusId, latest.current.circles);
   }, [state, fitKey, focusId]);
 
   useEffect(
@@ -252,7 +264,7 @@ export function MapView({ routes = [], markers = [], focusId = null, vehicles = 
       {state === "ready" && (
         <button
           type="button"
-          onClick={() => map.current && fitTo(map.current, latest.current.routes, latest.current.markers, null)}
+          onClick={() => map.current && fitTo(map.current, latest.current.routes, latest.current.markers, null, latest.current.circles)}
           className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-xl bg-white text-ink shadow-lift transition-transform hover:scale-105"
           aria-label="Show everything on the map"
           title="Show everything"
@@ -265,9 +277,10 @@ export function MapView({ routes = [], markers = [], focusId = null, vehicles = 
   );
 }
 
-const kindZ: Record<MarkerKind, number> = { start: 10, end: 10, office: 5, pickup: 30, drop: 30, rider: 20, request: 25, me: 40, sos: 3000 };
+const kindZ: Record<MarkerKind, number> = { start: 10, end: 10, office: 5, pickup: 30, drop: 30, rider: 20, request: 25, me: 40, sos: 3000, car: 15, bike: 15 };
 
-function fitTo(m: google.maps.Map, routes: MapRoute[], markers: MapMarker[], focusId: string | null) {
+function fitTo(m: google.maps.Map, routes: MapRoute[], all: MapMarker[], focusId: string | null, circles: MapCircle[] = []) {
+  const markers = all.filter((p) => !AMBIENT.includes(p.kind));
   const b = new google.maps.LatLngBounds();
   const focusRoute = focusId ? routes.find((r) => r.id === focusId) : undefined;
   const focusPin = focusId ? markers.find((p) => p.id === focusId) : undefined;
@@ -284,6 +297,13 @@ function fitTo(m: google.maps.Map, routes: MapRoute[], markers: MapMarker[], foc
   } else {
     routes.forEach((r) => r.path.forEach(add));
     markers.forEach((p) => add(p.at));
+    // The whole circle in view: its north-east and south-west corners.
+    for (const c of circles) {
+      const dLat = c.radius / 111_320;
+      const dLng = c.radius / (111_320 * Math.cos((c.center.lat * Math.PI) / 180));
+      add({ lat: c.center.lat + dLat, lng: c.center.lng + dLng });
+      add({ lat: c.center.lat - dLat, lng: c.center.lng - dLng });
+    }
   }
   if (n === 0) return;
   if (n === 1) {
@@ -307,6 +327,11 @@ function pinElement(p: MapMarker): HTMLElement {
     wrap.textContent = text.slice(0, 2).toUpperCase();
   } else if (p.kind === "sos") {
     wrap.textContent = "SOS";
+  } else if (p.kind === "car") {
+    wrap.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0B1426" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14v-5l-2-5H7l-2 5v5Z"/><path d="M5 12h14"/><circle cx="8" cy="17" r="1.6" fill="#0B1426"/><circle cx="16" cy="17" r="1.6" fill="#0B1426"/></svg>';
+  } else if (p.kind === "bike") {
+    // A motorbike side view: two wheels, tank, orange seat and headlight.
+    wrap.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.2" cy="17" r="3.4" fill="#fff" stroke="#0B1426" stroke-width="2"/><circle cx="18.8" cy="17" r="3.4" fill="#fff" stroke="#0B1426" stroke-width="2"/><circle cx="5.2" cy="17" r="1" fill="#0B1426"/><circle cx="18.8" cy="17" r="1" fill="#0B1426"/><path d="M5.2 17 10.2 14.4M18.8 17 15.6 8.6M14.2 8.4H17.4" fill="none" stroke="#0B1426" stroke-width="2"/><path d="M9.4 10.4H14.6L16.3 12.6L13.6 15.4H10.4L8.6 12.8Z" fill="#0B1426"/><rect x="3.4" y="10.2" width="6.6" height="2.2" rx="1.1" fill="#F97316"/><circle cx="17.5" cy="11" r="1.05" fill="#F97316"/></svg>';
   } else if (p.kind === "office") {
     wrap.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C8F560" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M2 21h20M8 7h4M8 11h4M8 15h4"/></svg>';
   }

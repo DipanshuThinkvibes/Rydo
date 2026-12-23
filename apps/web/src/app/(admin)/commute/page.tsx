@@ -1,15 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { CommuteDayView, LegState, Place } from "@rydo/shared";
+import { COMMUTE_DAYS_AHEAD, type CalendarRideView, type CalendarView, type CommuteDayView, type LegState, type Place } from "@rydo/shared";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { dayChip, fmtTime } from "@/lib/format";
 import { Avatar, Badge, Button, Card, EmptyState, Notice, PageHeader, Skeleton } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { PlaceField, useOffices } from "@/components/trip-bits";
+import { busyText, ClashChoice, GoogleCalendarCard } from "@/components/google-calendar-card";
 
 type Msg = { tone: "ok" | "error"; text: string } | undefined;
+/** The rides a ride day needs: both ways, only home → office, or only office → home. */
+type Legs = "both" | "to" | "back";
+const LEG_CHOICES: { v: Legs; label: string }[] = [
+  { v: "both", label: "Both ways" },
+  { v: "to", label: "Only Home → Office" },
+  { v: "back", label: "Only Office → Home" },
+];
 interface Wait { id: string; status: "WAITING" | "NOTIFIED" | "MATCHED" | "EXPIRED"; criteria: { date: string; fromTime: string; toTime: string; pickup: Place; drop: Place; leg?: string }; expiresAt: string }
 interface Fav { membershipId: string; name: string; rating: number | null; ridesTogether: number; available: boolean }
 
@@ -32,7 +40,7 @@ function LegChip({ leg, label }: { leg: LegState; label: string }) {
     : "No ride yet";
   return (
     <span className={`inline-flex max-w-full items-center gap-1.5 truncate rounded-full px-2.5 py-1 text-xs font-extrabold ${style}`}>
-      <span className="text-[10px] uppercase opacity-70">{label}</span> {text}
+      {label && <span className="text-[10px] uppercase opacity-70">{label}</span>} {text}
     </span>
   );
 }
@@ -62,9 +70,17 @@ export default function MyWeekPage() {
     const n = new Date(view.y, view.m + 1, 0).getDate();
     return api<CommuteDayView[]>("GET", `/me/commute?from=${from}&days=${n}`).then(setMonth, () => setMonth([]));
   }, [view]);
-  const [usual, setUsual] = useState({ days: [1, 2, 3, 4, 5], toOffice: "08:30", toHome: "18:30" });
+  // Which rides a ride day needs: both ways (home → office in the morning, office → home in the evening) or one way only.
+  const [usual, setUsual] = useState<{ days: number[]; toOffice: string; toHome: string; legs: Legs }>({ days: [1, 2, 3, 4, 5], toOffice: "08:30", toHome: "18:30", legs: "both" });
+  /** The two leg times of a ride day from "My usual week": null = no ride needed that way. */
+  const usualTimes = () => ({ toOfficeTime: usual.legs === "back" ? null : usual.toOffice, toHomeTime: usual.legs === "to" ? null : usual.toHome });
+  // The dates "My usual week" is applied to: the next two weeks unless you pick a longer range (up to COMMUTE_DAYS_AHEAD days ahead).
+  const [span, setSpan] = useState(() => ({ from: indiaToday(), to: addDays(indiaToday(), 13) }));
 
+  // Google Calendar: booked rides in the person's own calendar, and clashes with their events to decide.
+  const [cal, setCal] = useState<CalendarView | null | undefined>(undefined);
   const load = useCallback(() => {
+    api<CalendarView>("GET", "/me/calendar").then(setCal, () => setCal(null));
     api<Place | null>("GET", "/me/home").then(setHome, () => setHome(null));
     api<CommuteDayView[]>("GET", "/me/commute?days=14").then(setWeek, () => setWeek([]));
     api<Wait[]>("GET", "/me/waitlist").then(setWaits, () => undefined);
@@ -73,6 +89,15 @@ export default function MyWeekPage() {
   useEffect(() => {
     if (org && features.share) load();
   }, [org, features.share, load]);
+  // Back from connecting Google Calendar: say so once, then clean the address.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("calendar") !== "connected") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from the address
+    setMsg({ tone: "ok", text: "Google Calendar is connected. Your booked rides are in the “RYDO rides” calendar." });
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+  const resolveClash = (r: CalendarRideView, priority: "RIDE" | "EVENT") =>
+    act(`cal${r.rideId}`, () => api<CalendarView>("POST", `/me/calendar/rides/${r.rideId}/resolve`, { priority }), () => (priority === "RIDE" ? "Your ride comes first: it is in your calendar. Move your own event if you need to." : "Your event comes first: the ride stays out of your calendar. Your seat is still booked.")).then((v) => v && setCal(v));
   // The month follows every change to the plan (and a new month).
   useEffect(() => {
     if (org && features.share) void loadMonth();
@@ -96,14 +121,19 @@ export default function MyWeekPage() {
   if (!org) return null;
   if (!features.share) return <Notice tone="error">Carpool is not switched on for your company.</Notice>;
 
+  const maxDay = addDays(indiaToday(), COMMUTE_DAYS_AHEAD - 1);
+  const spanOk = span.from >= indiaToday() && span.to >= span.from && span.to <= maxDay;
   const applyUsual = () =>
     act(
       "usual",
-      () =>
-        api<CommuteDayView[]>("PUT", "/me/commute", {
-          days: (week ?? []).map((d) => (usual.days.includes(isoDow(d.date)) ? { date: d.date, status: "OFFICE", toOfficeTime: usual.toOffice, toHomeTime: usual.toHome, autoBook: true } : { date: d.date, status: "LEAVE", autoBook: true })),
-        }),
-      () => "Your next two weeks are set. Now tap “Find rides for my week”.",
+      async () => {
+        const days = datesBetween(span.from, span.to).map((date) => (usual.days.includes(isoDow(date)) ? { date, status: "OFFICE" as const, ...usualTimes(), autoBook: true } : { date, status: "LEAVE" as const, autoBook: true }));
+        let w: CommuteDayView[] = [];
+        // The API takes up to 31 days per call.
+        for (let i = 0; i < days.length; i += 31) w = await api<CommuteDayView[]>("PUT", "/me/commute", { days: days.slice(i, i + 31) });
+        return w;
+      },
+      () => `Your usual week is set from ${dayChip(span.from).bottom} to ${dayChip(span.to).bottom}. Now tap “Find rides for my week”.`,
     ).then((w) => w && setWeek(w));
   const plan = () =>
     act("plan", () => api<{ requested: number; booked: number; waitlisted: number; alreadySet: number }>("POST", "/me/commute/plan"), (r) => {
@@ -122,10 +152,6 @@ export default function MyWeekPage() {
   });
   const lastDay = new Date(Date.UTC(months[3].y, months[3].m + 1, 0)).toISOString().slice(0, 10);
 
-  const isLeave = (d: string) => {
-    const s = month?.find((x) => x.date === d)?.status;
-    return s === "LEAVE" || s === "WFH";
-  };
   /** Saves several days (the API takes up to 31 per call, so a long leave goes in parts). */
   const putDays = async (days: object[]) => {
     let w: CommuteDayView[] = [];
@@ -134,27 +160,61 @@ export default function MyWeekPage() {
   };
   const markLeave = (dates: string[]) =>
     act("leave", () => putDays(dates.map((date) => ({ date, status: "LEAVE", autoBook: true }))), () => `Leave saved for ${summariseDays(dates)} (${dates.length} ${dates.length === 1 ? "day" : "days"}). No rides are looked for on these days.`).then((w) => w && setWeek(w));
-  const backToRide = (d: string) =>
-    act(`day${d}`, () => putDays([{ date: d, status: "OFFICE", toOfficeTime: usual.toOffice, toHomeTime: usual.toHome, autoBook: true }]), () => `${dayChip(d).top} ${dayChip(d).bottom} is a ride day again (${usual.toOffice} and ${usual.toHome}).`).then((w) => w && setWeek(w));
+  /**
+   * Cancels leave on these days and puts them back the way the rest of your plan is: if you have ride days planned
+   * (from "My usual week"), your usual ride days among them become ride days again; otherwise, and for any other day,
+   * they are simply not planned. Rides are looked for again the next time RYDO plans your week.
+   */
+  const cancelLeave = (dates: string[], key: string) => {
+    const planned = [...(week ?? []), ...(month ?? [])].some((x) => x.status === "OFFICE" && !dates.includes(x.date));
+    const ride = planned ? dates.filter((x) => usual.days.includes(isoDow(x))) : [];
+    const other = dates.filter((x) => !ride.includes(x));
+    return act(
+      key,
+      async () => {
+        let w: CommuteDayView[] | undefined;
+        if (ride.length) w = await putDays(ride.map((date) => ({ date, status: "OFFICE", ...usualTimes(), autoBook: true })));
+        if (other.length) w = await api<CommuteDayView[]>("POST", "/me/commute/clear", { dates: other });
+        return w;
+      },
+      () => `Leave cancelled for ${summariseDays(dates)} (${dates.length} ${dates.length === 1 ? "day" : "days"}).${ride.length ? " Your usual ride days are ride days again." : " Those days are not planned now."}`,
+    ).then((w) => w && setWeek(w));
+  };
+  /**
+   * Changes the rides one day needs: switch a leg on or off, or move its time. At least one leg stays on
+   * (no ride at all that day is Leave). Rides already booked are kept; the change counts for the next planning.
+   */
+  const saveLegs = (d: CommuteDayView, next: { toOfficeTime: string | null; toHomeTime: string | null }) => {
+    if (!next.toOfficeTime && !next.toHomeTime) return setMsg({ tone: "error", text: "Keep at least one ride on. For no rides at all that day, take leave." });
+    const c = dayChip(d.date);
+    const what = next.toOfficeTime && next.toHomeTime ? `both ways (Home → Office ${next.toOfficeTime}, Office → Home ${next.toHomeTime})` : next.toOfficeTime ? `only Home → Office at ${next.toOfficeTime}` : `only Office → Home at ${next.toHomeTime}`;
+    return act(`day${d.date}`, () => putDays([{ date: d.date, status: "OFFICE", ...next, autoBook: d.autoBook }]), () => `${c.top} ${c.bottom}: ${what}.`).then((w) => w && setWeek(w));
+  };
+  /** The whole leave a day belongs to: leave days next to each other (days off that are not ride days, like weekends, do not break it). */
+  const leaveBlock = (d: string) => {
+    if (!month) return [d];
+    const i = month.findIndex((x) => x.date === d);
+    const offOrLeave = (x: CommuteDayView) => x.status === "LEAVE" || x.status === "WFH" || (!x.status && !usual.days.includes(isoDow(x.date)));
+    let a = i;
+    let b = i;
+    while (a > 0 && month[a - 1].date >= todayIso && offOrLeave(month[a - 1])) a--;
+    while (b < month.length - 1 && offOrLeave(month[b + 1])) b++;
+    return month.slice(a, b + 1).filter((x) => x.status === "LEAVE" || x.status === "WFH").map((x) => x.date);
+  };
 
   /**
-   * Tap on a day: start a leave, or finish it (saved at once). A day already on leave just opens, with a button to make it
-   * a ride day again, so a stray tap never undoes a leave. Past days do nothing.
+   * Tap on a day: it opens, to change its rides or take leave. While a leave is being picked ("Leave for several days"),
+   * the tap is its last day instead and the leave is saved at once. A stray tap never changes anything. Past days do nothing.
    */
   const pickDay = (d: string) => {
     if (d < todayIso || busy) return;
     setPicked(d);
-    if (anchor) {
-      const range = d === anchor ? [d] : datesBetween(anchor, d).filter((x) => x >= todayIso && x <= lastDay && (!onlyUsual || usual.days.includes(isoDow(x))));
-      setAnchor(null);
-      if (!range.length) return setMsg({ tone: "error", text: "None of those days is one of your ride days, so there was nothing to mark as leave." });
-      void markLeave(range);
-    } else if (isLeave(d)) {
-      setMsg(undefined);
-    } else {
-      setMsg(undefined);
-      setAnchor(d);
-    }
+    setMsg(undefined);
+    if (!anchor) return;
+    const range = d === anchor ? [d] : datesBetween(anchor < d ? anchor : d, anchor < d ? d : anchor).filter((x) => x >= todayIso && x <= lastDay && (!onlyUsual || usual.days.includes(isoDow(x))));
+    setAnchor(null);
+    if (!range.length) return setMsg({ tone: "error", text: "None of those days is one of your ride days, so there was nothing to mark as leave." });
+    void markLeave(range);
   };
   const viewIdx = Math.max(0, months.findIndex((x) => x.y === view.y && x.m === view.m));
   const goMonth = (i: number) => {
@@ -166,7 +226,7 @@ export default function MyWeekPage() {
     <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
       <div className="flex min-w-0 flex-col gap-5">
         <PageHeader
-          title="My week"
+          title="My Week"
           sub="Tell RYDO the days you need a ride. It finds rides, asks drivers for you, and waitlists the rest."
           action={
             <Button variant="lime" className="h-12 px-5" loading={busy === "plan"} disabled={!home || officeDays === 0} onClick={plan}>
@@ -175,8 +235,14 @@ export default function MyWeekPage() {
           }
         />
         {msg && <Notice tone={msg.tone} onClose={() => setMsg(undefined)}>{msg.text}</Notice>}
+        {/* Why "Find rides for my week" is greyed out. */}
+        {home === null ? (
+          <Notice tone="error">Set your home below first: RYDO needs to know where drivers pick you up before it can find rides for your week.</Notice>
+        ) : home && week && officeDays === 0 ? (
+          <p className="rounded-2xl bg-white p-3 text-sm text-muted shadow-soft">No ride days in the next 2 weeks yet. In “My usual week”, pick your days and tap “Apply to these dates”, then “Find rides for my week”.</p>
+        ) : null}
 
-        <Card title="Home" sub="Where drivers pick you up." icon="locate" tone="lime" className="flex flex-col gap-3">
+        <Card title="1 · Your Home" sub="Where drivers pick you up in the morning and drop you in the evening." icon="locate" tone="lime" className="flex flex-col gap-3">
           {home === undefined ? (
             <Skeleton className="h-12" />
           ) : (
@@ -192,9 +258,19 @@ export default function MyWeekPage() {
             />
           )}
           {!home && home !== undefined && <p className="text-xs text-muted">Needed before RYDO can plan your week. Only drivers you ride with see your pickup point.</p>}
+          {home && (
+            // The two rides of a ride day, so it is clear what RYDO looks for.
+            <div className="grid gap-2 sm:grid-cols-2">
+              <span className="flex items-center gap-2 rounded-2xl bg-surface p-3 text-sm"><Icon name="building" size={16} className="shrink-0" /><span><span className="block font-extrabold">Morning: Home → Office</span><span className="text-muted">picked up near your home</span></span></span>
+              <span className="flex items-center gap-2 rounded-2xl bg-surface p-3 text-sm"><Icon name="locate" size={16} className="shrink-0" /><span><span className="block font-extrabold">Evening: Office → Home</span><span className="text-muted">dropped near your home</span></span></span>
+            </div>
+          )}
         </Card>
 
-        <Card title="My usual week" sub="Your ride days and times, applied in one go. Other days are set to Leave." icon="calendar" tone="blue" className="flex flex-col gap-3">
+        {/* Steps 2 and 3 need the home: until then they are shown but locked. */}
+        <div className={`flex flex-col gap-5 ${home ? "" : "pointer-events-none select-none opacity-50"}`} aria-disabled={!home}>
+        {!home && home !== undefined && <p className="-mb-2 text-sm font-bold text-muted">Set your home first to plan your week.</p>}
+        <Card title="2 · My Usual Week" sub="Your ride days, which rides you need, and the times. Applied in one go; other days are set to Leave." icon="calendar" tone="blue" className="flex flex-col gap-3">
           <div className="flex flex-wrap gap-2" role="group" aria-label="Ride days">
             {DAYS.map((d, i) => {
               const on = usual.days.includes(i + 1);
@@ -205,14 +281,27 @@ export default function MyWeekPage() {
               );
             })}
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm font-bold">
-            <label className="flex items-center gap-2">To office around <input type="time" value={usual.toOffice} onChange={(e) => setUsual({ ...usual, toOffice: e.target.value })} className={timeField} /></label>
-            <label className="flex items-center gap-2">Back home around <input type="time" value={usual.toHome} onChange={(e) => setUsual({ ...usual, toHome: e.target.value })} className={timeField} /></label>
-            <Button variant="ghost" loading={busy === "usual"} onClick={applyUsual}>Apply to the next 2 weeks</Button>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Rides I need on a ride day">
+            {LEG_CHOICES.map((c) => (
+              <button key={c.v} type="button" role="radio" aria-checked={usual.legs === c.v} onClick={() => setUsual({ ...usual, legs: c.v })} className={`h-10 rounded-xl px-3 text-sm font-extrabold transition-all ${usual.legs === c.v ? "bg-ink text-lime" : "bg-surface-2 text-muted hover:text-ink"}`}>
+                {c.label}
+              </button>
+            ))}
           </div>
+          <div className="flex flex-wrap items-center gap-3 text-sm font-bold">
+            {usual.legs !== "back" && <label className="flex items-center gap-2">Home → Office around <input type="time" value={usual.toOffice} onChange={(e) => setUsual({ ...usual, toOffice: e.target.value })} className={timeField} /></label>}
+            {usual.legs !== "to" && <label className="flex items-center gap-2">Office → Home around <input type="time" value={usual.toHome} onChange={(e) => setUsual({ ...usual, toHome: e.target.value })} className={timeField} /></label>}
+          </div>
+          {usual.legs !== "both" && <p className="-mt-1 text-xs text-muted">{usual.legs === "to" ? "RYDO finds only your morning ride; you get home your own way." : "RYDO finds only your evening ride; you get to the office your own way."} You can still change a single day in the calendar.</p>}
+          <div className="flex flex-wrap items-center gap-3 text-sm font-bold">
+            <label className="flex items-center gap-2">From <input type="date" value={span.from} min={todayIso} max={maxDay} onChange={(e) => setSpan({ ...span, from: e.target.value })} className={`${timeField} w-[150px]`} /></label>
+            <label className="flex items-center gap-2">Until <input type="date" value={span.to} min={span.from} max={maxDay} onChange={(e) => setSpan({ ...span, to: e.target.value })} className={`${timeField} w-[150px]`} /></label>
+            <Button variant="ghost" loading={busy === "usual"} disabled={!spanOk} onClick={applyUsual}>Apply to these dates</Button>
+          </div>
+          {!spanOk && <p className="text-xs font-bold text-danger">Pick dates from today up to {COMMUTE_DAYS_AHEAD} days ahead, with Until on or after From.</p>}
         </Card>
 
-        <Card title="Calendar" sub="Mark your leave: tap the first and the last day, and it is saved at once. Or open a day and use its Leave button." icon="calendar" tone="lime" className="flex flex-col gap-4">
+        <Card title="3 · Calendar" sub="Open a day to change its rides. Mark leave: tap the first and the last day, and it is saved at once." icon="calendar" tone="lime" className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" aria-label="Previous month" disabled={viewIdx === 0} onClick={() => goMonth(viewIdx - 1)} className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40"><Icon name="arrowLeft" size={16} /></button>
@@ -237,7 +326,7 @@ export default function MyWeekPage() {
               Only my ride days{usual.days.length ? ` (${[...usual.days].sort().map((d) => DAYS[d - 1]).join(" ")})` : ""}
             </label>
             <span className="min-w-0 flex-1 px-1 font-bold text-muted" aria-live="polite">
-              {busy === "leave" ? "Saving your leave…" : anchor ? `Leave from ${dayChip(anchor).top} ${dayChip(anchor).bottom}: tap the last day (or the same day again for one day).` : "Tap the first day of your leave."}
+              {busy === "leave" ? "Saving your leave…" : anchor ? `Leave from ${dayChip(anchor).top} ${dayChip(anchor).bottom}: tap the last day (or the same day again for one day).` : "Tap a day to change its rides or take leave."}
             </span>
             {anchor && (
               <button type="button" onClick={() => setAnchor(null)} className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 font-extrabold text-danger ring-1 ring-line hover:bg-danger/5">
@@ -261,14 +350,32 @@ export default function MyWeekPage() {
                   {leave && <Badge tone="warning">on leave</Badge>}
                 </div>
                 <p className="text-sm text-muted">
-                  {leave ? "On leave: no rides are looked for on this day." : d.status === "OFFICE" ? `Ride day: to office around ${d.toOfficeTime ?? usual.toOffice}, back home around ${d.toHomeTime ?? usual.toHome}.` : "Not planned yet. “Apply to the next 2 weeks” in My usual week makes your ride days."}
+                  {leave ? (() => { const block = leaveBlock(d.date); return block.length > 1 ? `On leave (${summariseDays(block)}, ${block.length} days): no rides are looked for. Cut it short or cancel it below.` : "On leave: no rides are looked for on this day."; })() : d.status === "OFFICE" ? (d.toOfficeTime && d.toHomeTime ? "Ride day, both ways. Switch a ride off or change its time below." : d.toOfficeTime ? "Ride day: only Home → Office. Switch on Office → Home if you need it." : "Ride day: only Office → Home. Switch on Home → Office if you need it.") : usual.days.includes(isoDow(d.date)) ? "Not planned yet. “Apply to these dates” in My usual week makes your ride days." : "Not one of your ride days."}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   {leave ? (
-                    <Button variant="ghost" className="h-10" disabled={!!busy} onClick={() => void backToRide(d.date)}>
-                      <Icon name="car" size={15} /> Make it a ride day
-                    </Button>
-                  ) : (
+                    (() => {
+                      const block = leaveBlock(d.date);
+                      const rest = block.filter((x) => x >= d.date);
+                      return (
+                        <>
+                          <Button variant="ghost" className="h-10" disabled={!!busy} onClick={() => void cancelLeave([d.date], `day${d.date}`)}>
+                            <Icon name="x" size={15} /> Cancel leave on {dayName}
+                          </Button>
+                          {block.length > 1 && rest.length > 1 && rest.length < block.length && (
+                            <Button variant="ghost" className="h-10" disabled={!!busy} onClick={() => void cancelLeave(rest, "leave")}>
+                              <Icon name="car" size={15} /> Back from {dayName} ({rest.length} days less)
+                            </Button>
+                          )}
+                          {block.length > 1 && (
+                            <Button variant="ghost" className="h-10" disabled={!!busy} onClick={() => { if (confirm(`Cancel your whole leave, ${summariseDays(block)}?`)) void cancelLeave(block, "leave"); }}>
+                              <Icon name="calendar" size={15} /> Cancel the whole leave ({block.length} days)
+                            </Button>
+                          )}
+                        </>
+                      );
+                    })()
+                  ) : !d.status && !usual.days.includes(isoDow(d.date)) && !starting ? null : (
                     <Button
                       className="h-10"
                       disabled={!!busy}
@@ -280,22 +387,78 @@ export default function MyWeekPage() {
                       <Icon name="calendar" size={15} /> {starting ? `Leave on ${dayName} only` : `Take leave on ${dayName}`}
                     </Button>
                   )}
-                  {!leave && <span className="text-xs text-muted">{starting ? "or tap the last day of your leave in the calendar." : "For more days, tap the first and the last day in the calendar."}</span>}
+                  {!leave && !starting && (d.status || usual.days.includes(isoDow(d.date))) && (
+                    <Button variant="ghost" className="h-10" disabled={!!busy} onClick={() => { setMsg(undefined); setAnchor(d.date); }}>
+                      Leave for several days
+                    </Button>
+                  )}
+                  {starting && <span className="text-xs text-muted">or tap the last day of your leave in the calendar.</span>}
                 </div>
-                {(d.status === "OFFICE" || d.toOffice.state !== "NONE" || d.toHome.state !== "NONE") && (
+                {d.status === "OFFICE" ? (
+                  // The two rides of this day, each on or off with its own time, and where it stands.
+                  <div className="flex flex-col gap-2">
+                    {([
+                      { key: "toOfficeTime", label: "Home → Office", icon: "building", time: d.toOfficeTime, fallback: usual.toOffice, leg: d.toOffice },
+                      { key: "toHomeTime", label: "Office → Home", icon: "locate", time: d.toHomeTime, fallback: usual.toHome, leg: d.toHome },
+                    ] as const).map((x) => {
+                      const on = !!x.time;
+                      const current = { toOfficeTime: d.toOfficeTime, toHomeTime: d.toHomeTime };
+                      return (
+                        <div key={x.key} className={`flex flex-wrap items-center gap-2 rounded-xl bg-white p-2.5 ring-1 ring-line ${on ? "" : "opacity-70"}`}>
+                          <label className="relative inline-flex cursor-pointer items-center">
+                            <input type="checkbox" role="switch" aria-label={`Need a ride ${x.label} on ${dayName}`} className="peer sr-only" checked={on} disabled={!!busy} onChange={(e) => void saveLegs(d, { ...current, [x.key]: e.target.checked ? x.fallback : null })} />
+                            <span className="relative h-6 w-10 shrink-0 rounded-full bg-line-strong transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-ink peer-checked:after:translate-x-4 peer-checked:after:bg-lime peer-focus-visible:ring-2 peer-focus-visible:ring-lime" />
+                          </label>
+                          <Icon name={x.icon} size={15} className="shrink-0 text-muted" />
+                          <span className="text-sm font-extrabold">{x.label}</span>
+                          {on ? (
+                            <input
+                              key={`${d.date}${x.key}${x.time}`}
+                              type="time"
+                              aria-label={`${x.label} time on ${dayName}`}
+                              defaultValue={x.time ?? ""}
+                              disabled={!!busy}
+                              onBlur={(e) => { if (e.target.value && e.target.value !== x.time) void saveLegs(d, { ...current, [x.key]: e.target.value }); }}
+                              className={timeField}
+                            />
+                          ) : (
+                            <span className="text-xs text-muted">not needed</span>
+                          )}
+                          {on && <span className="ml-auto"><LegChip leg={x.leg} label="" /></span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (d.toOffice.state !== "NONE" || d.toHome.state !== "NONE") ? (
                   <span className="flex flex-wrap gap-1.5">
-                    <LegChip leg={d.toOffice} label="to office" />
-                    <LegChip leg={d.toHome} label="home" />
+                    <LegChip leg={d.toOffice} label="Home → Office" />
+                    <LegChip leg={d.toHome} label="Office → Home" />
                   </span>
-                )}
+                ) : null}
+                {cal?.connected && (() => {
+                  // A booked leg of this day that clashes with the person's own Google Calendar.
+                  const ids = [d.toOffice, d.toHome].flatMap((l) => (l.state === "BOOKED" || l.state === "REQUESTED" ? [l.rideId] : []));
+                  return cal.rides
+                    .filter((r) => ids.includes(r.rideId) && (r.state === "CLASH" || r.decision))
+                    .map((r) => (
+                      <div key={r.rideId} className={`flex flex-col gap-2 rounded-xl p-3 text-sm ${r.state === "CLASH" ? "bg-[#FFEDD5]" : "bg-white"}`}>
+                        <span className="flex items-center gap-2 font-extrabold"><Icon name="calendar" size={14} /> {r.state === "CLASH" ? "Clashes with your Google Calendar" : r.decision === "RIDE_FIRST" ? "Your ride comes first" : "Your event comes first"} · {fmtTime(r.departAt)}</span>
+                        <span className="text-muted">{busyText(r)}</span>
+                        <ClashChoice ride={r} busy={!!busy} onResolve={resolveClash} />
+                      </div>
+                    ));
+                })()}
               </div>
             );
           })()}
         </Card>
+        </div>
       </div>
 
       <div className="flex flex-col gap-5 lg:sticky lg:top-[84px] lg:self-start">
-        <Card title="My waitlist" icon="clock" tone="orange" className="flex flex-col gap-3">
+        <GoogleCalendarCard cal={cal} busy={busy} onResolve={resolveClash} />
+
+        <Card title="My Waitlist" icon="clock" tone="orange" className="flex flex-col gap-3">
           {waits.filter((w) => w.status !== "EXPIRED").length === 0 && <p className="text-sm text-muted">Nothing waiting. In Find a ride, tap “Join waitlist” when no seat fits.</p>}
           {waits
             .filter((w) => w.status !== "EXPIRED")
@@ -315,8 +478,8 @@ export default function MyWeekPage() {
             ))}
         </Card>
 
-        <Card title="Preferred drivers" sub="Their rides show first." icon="star" tone="violet" className="flex flex-col gap-3">
-          {favs.length === 0 && <EmptyState icon="users" title="None yet">Tap ♡ on a ride in Find a ride. Their rides then show first for you.</EmptyState>}
+        <Card title="Preferred Drivers" sub="Their rides show first." icon="star" tone="violet" className="flex flex-col gap-3">
+          {favs.length === 0 && <EmptyState icon="users" title="None Yet">Tap ♡ on a ride in Find a ride. Their rides then show first for you.</EmptyState>}
           {favs.map((f) => (
             <div key={f.membershipId} className="flex items-center gap-3 rounded-2xl bg-surface p-3 text-sm">
               <Avatar name={f.name} size={36} />
@@ -333,6 +496,11 @@ export default function MyWeekPage() {
       </div>
     </section>
   );
+}
+
+/** The date n days after d (YYYY-MM-DD). */
+function addDays(d: string, n: number) {
+  return new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 }
 
 /** Every date from a to b (either order), inclusive, as YYYY-MM-DD. */

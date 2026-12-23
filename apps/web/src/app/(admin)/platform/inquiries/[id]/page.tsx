@@ -30,7 +30,7 @@ export default function EnquiryPage() {
   const f = e.onboarding;
 
   return (
-    <section className="flex max-w-5xl flex-col gap-5">
+    <section className="flex w-full flex-col gap-5">
       <Link href="/platform/inquiries" className="flex w-fit items-center gap-1.5 text-sm font-bold text-muted hover:text-ink"><Icon name="arrowLeft" size={16} /> Enquiries</Link>
 
       <div className="relative flex animate-rise flex-wrap items-center gap-4 overflow-hidden rounded-[26px] bg-ink p-6 text-white shadow-lift">
@@ -52,7 +52,7 @@ export default function EnquiryPage() {
       <ol className="grid gap-3 sm:grid-cols-4" aria-label="Onboarding steps">
         {[
           { t: "Talk to them", done: e.status !== "NEW" },
-          { t: "Completed: form link sent", done: !!e.onboardingSentAt || !!f },
+          { t: "Qualified: form link sent", done: !!e.onboardingSentAt || !!f },
           { t: "Form received", done: !!f },
           { t: "Client created", done: e.status === "ONBOARDED" },
         ].map((s, i) => (
@@ -66,7 +66,7 @@ export default function EnquiryPage() {
       {e.status === "COMPLETED" && !f && (
         <Card className="flex flex-wrap items-center gap-3">
           <Icon name="mail" size={20} />
-          <p className="min-w-0 flex-1 text-sm">The onboarding form link was emailed to <b>{e.workEmail}</b>{e.onboardingExpiresAt ? `; it works until ${fmtWhen(e.onboardingExpiresAt)}` : ""}. To send a new link, set the status to Contacted and back to Completed.</p>
+          <p className="min-w-0 flex-1 text-sm">The onboarding form link was emailed to <b>{e.workEmail}</b>{e.onboardingExpiresAt ? `; it works until ${fmtWhen(e.onboardingExpiresAt)}` : ""}. To send a new link, set the status to Contacted and back to Qualified.</p>
         </Card>
       )}
 
@@ -91,11 +91,11 @@ export default function EnquiryPage() {
       ) : f ? (
         <div className="grid gap-5 lg:grid-cols-2">
           <Card className="flex flex-col gap-3">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold"><Icon name="file" size={18} /> Registered details</h2>
+            <h2 className="flex items-center gap-2 text-lg font-extrabold"><Icon name="file" size={18} /> Registered Details</h2>
             <dl className="grid gap-2 sm:grid-cols-2">
               {(Object.keys(ORG_DETAIL_LABEL) as (keyof OrgDetails)[]).filter((k) => f.details[k] !== undefined && f.details[k] !== "").map((k) => (
                 <div key={k} className={`rounded-2xl bg-surface p-3 ${k === "registeredAddress" || k === "legalName" ? "sm:col-span-2" : ""}`}>
-                  <dt className="text-xs font-bold text-muted">{ORG_DETAIL_LABEL[k]}</dt>
+                  <dt className="text-sm font-bold text-muted">{ORG_DETAIL_LABEL[k]}</dt>
                   <dd className="break-words font-extrabold">{String(f.details[k])}</dd>
                 </div>
               ))}

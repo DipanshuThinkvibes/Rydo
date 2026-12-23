@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CalendarView, LatLng } from "@rydo/shared";
-import { api, RequestError } from "@/lib/api";
+import { api, apiWithMeta, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fmtIn, fmtTime, fmtWhen } from "@/lib/format";
 import { toPath, useNow } from "@/lib/use-now";
@@ -14,6 +14,7 @@ import { Pin, Plate } from "@/components/trip-bits";
 import { MapView, type MapMarker, type MapRoute } from "@/components/map/map-view";
 import { MismatchDialog } from "@/components/mismatch-dialog";
 import { RiderLive, Stars, useLiveRide } from "@/components/trip-live";
+import { RegularRidesList, RideAlertsList } from "@/components/standing-rides";
 
 interface Booking {
   id: string;
@@ -55,6 +56,72 @@ interface DrivingRide {
 }
 
 type Mode = "ride" | "drive";
+type Section = "upcoming" | "waitlist" | "history";
+
+/** A rider's past trip from GET /me/bookings/history (pickup and drop kept for "Book again"). */
+interface HistoryBooking {
+  id: string;
+  status: string;
+  seats: number;
+  pickupLabel: string;
+  dropLabel: string;
+  pickup: LatLng | null;
+  drop: LatLng | null;
+  costShareEstimate: number | null;
+  ride: { id: string; departAt: string; status: string; from: string; to: string; driverName: string; driverMembershipId: string; ratedDriver: boolean; distanceMeters: number | null; vehicle: { make: string; model: string; color: string; plateNumber: string } };
+}
+/** A ride I drove (or that had riders) from GET /rides/driving/history. */
+interface DrivenRide {
+  id: string;
+  originLabel: string;
+  destinationLabel: string;
+  departAt: string;
+  status: string;
+  seatsTotal: number;
+  distanceMeters: number | null;
+  cancelReason: string | null;
+  ridersCarried: number;
+}
+
+/** How many times, from the first history page: my trips by how they ended, and completed rides per driver. */
+type RiderMeta = { nextBefore: string | null; totals: { completed: number; cancelled: number; noShow: number } | null; completedWithDriver: Record<string, number> };
+type DriverMeta = { nextBefore: string | null; totals: { completed: number; ridersCarried: number } | null };
+const times = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** "Book again": Find a ride with the same pickup, drop and time of day, searched straight away. */
+function bookAgainHref(b: { pickupLabel: string; dropLabel: string; pickup: LatLng | null; drop: LatLng | null; ride: { departAt: string } }) {
+  if (!b.pickup || !b.drop) return null;
+  const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Kolkata" }).format(new Date(b.ride.departAt));
+  const q = new URLSearchParams({ pLat: String(b.pickup.lat), pLng: String(b.pickup.lng), pLabel: b.pickupLabel, dLat: String(b.drop.lat), dLng: String(b.drop.lng), dLabel: b.dropLabel, time });
+  return `/ride?${q}`;
+}
+const historyLabel = (s: string) => ({ COMPLETED: "completed", NO_SHOW: "no-show", CANCELLED_BY_RIDER: "you cancelled", CANCELLED_BY_DRIVER: "driver cancelled", CONFIRMED: "over", BOARDED: "over" })[s] ?? s.toLowerCase().replace(/_/g, " ");
+
+/** Upcoming | Waitlist | History, as on the app's My rides tab. */
+function SectionTabs({ value, onChange, counts }: { value: Section; onChange: (s: Section) => void; counts: { upcoming: number; waitlist: number } }) {
+  const tabs: { v: Section; label: string; n?: number }[] = [
+    { v: "upcoming", label: "Upcoming", n: counts.upcoming },
+    { v: "waitlist", label: "Waitlist", n: counts.waitlist },
+    { v: "history", label: "History" },
+  ];
+  return (
+    <div role="tablist" aria-label="My trips" className="grid grid-cols-3 rounded-2xl bg-surface-2 p-1">
+      {tabs.map((t) => (
+        <button
+          key={t.v}
+          type="button"
+          role="tab"
+          aria-selected={value === t.v}
+          onClick={() => onChange(t.v)}
+          className={`flex h-10 items-center justify-center gap-1.5 rounded-xl text-sm font-extrabold transition-colors ${value === t.v ? "bg-white text-ink shadow-soft" : "text-muted hover:text-ink"}`}
+        >
+          {t.label}
+          {t.n !== undefined && t.n > 0 && <span className={`rounded-full px-1.5 text-[11px] ${value === t.v ? "bg-ink text-lime" : "bg-line text-ink"}`}>{t.n}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** A ride as an event, for Google Calendar's own "new event" page. Never the PIN. */
 interface QuickEvent {
@@ -140,7 +207,7 @@ function CalendarChip({ cal, rideId, busy, onToggle, quick }: { cal: CalendarVie
 }
 
 /** What a rider sees when opening a past trip in Recent: when, where, who drove, which car, and how it ended. No PIN. */
-function PastTripDetails({ b, label }: { b: Booking; label: string }) {
+function PastTripDetails({ b, label, withDriver }: { b: Pick<Booking, "id" | "status" | "seats" | "pickupLabel" | "dropLabel" | "costShareEstimate"> & { lateCancel?: boolean; ride: Pick<Booking["ride"], "id" | "departAt" | "from" | "to" | "driverName" | "vehicle"> & { driverPhotoUrl?: string | null } }; label: string; withDriver?: number }) {
   const rows: { icon: "clock" | "route" | "locate" | "flag" | "users" | "ticket"; k: string; v: React.ReactNode }[] = [
     { icon: "clock", k: "When", v: fmtWhen(b.ride.departAt) },
     { icon: "route", k: "Ride", v: `${b.ride.from} → ${b.ride.to}` },
@@ -157,6 +224,7 @@ function PastTripDetails({ b, label }: { b: Booking; label: string }) {
           <span className="block font-extrabold">{b.ride.driverName}</span>
           <span className="flex flex-wrap items-center gap-1.5 text-muted">{b.ride.vehicle.color} {b.ride.vehicle.make} {b.ride.vehicle.model} <Plate plate={b.ride.vehicle.plateNumber} /></span>
         </span>
+        {!!withDriver && <Badge tone="lime">{times(withDriver, "ride", "rides")} completed together</Badge>}
         {b.ride.vehicle.photoUrl && (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={b.ride.vehicle.photoUrl} alt={`${b.ride.vehicle.make} ${b.ride.vehicle.model}`} className="h-12 w-20 shrink-0 rounded-xl object-cover" />
@@ -176,6 +244,19 @@ function PastTripDetails({ b, label }: { b: Booking; label: string }) {
       {/* The ride chat stays open after the trip, but not for a cancelled seat. */}
       {["CONFIRMED", "BOARDED", "NO_SHOW", "COMPLETED"].includes(b.status) && <Link href={`/messages/${b.ride.id}`} className="w-fit text-sm font-extrabold underline">Messages with the driver</Link>}
     </div>
+  );
+}
+
+/** "12 rides completed · 1 cancelled": how many times, above a history list. Zero counts other than the first are left out. */
+function TimesLine({ items }: { items: { n: number; label: string; strong?: boolean }[] }) {
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-sm">
+      {items.filter((x, i) => i === 0 || x.n > 0).map((x) => (
+        <span key={x.label} className={x.strong ? "inline-flex items-center gap-1.5 rounded-full bg-lime px-3 py-1 font-extrabold text-ink" : "rounded-full bg-surface-2 px-3 py-1 font-bold text-muted"}>
+          {x.strong && <Icon name="check" size={14} />}{x.label}
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -219,7 +300,72 @@ export default function TripsPage() {
   const [mode, setMode] = useState<Mode>("ride");
   const [driving, setDriving] = useState<DrivingRide[] | null>(null);
   const [pickedDrive, setPickedDrive] = useState<string | null>(null);
+  const [section, setSection] = useState<Section>("upcoming");
+  const [history, setHistory] = useState<HistoryBooking[] | null>(null);
+  const [historyNext, setHistoryNext] = useState<string | null>(null);
+  const [riderCount, setRiderCount] = useState<{ totals: RiderMeta["totals"]; withDriver: Record<string, number> }>({ totals: null, withDriver: {} });
+  const [driverTotals, setDriverTotals] = useState<DriverMeta["totals"]>(null);
+  const countRider = (m: RiderMeta) => setRiderCount((c) => ({ totals: m.totals ?? c.totals, withDriver: { ...c.withDriver, ...m.completedWithDriver } }));
+  const [drove, setDrove] = useState<DrivenRide[] | null>(null);
+  const [droveNext, setDroveNext] = useState<string | null>(null);
+  const [moreBusy, setMoreBusy] = useState(false);
   const now = useNow(1000);
+
+  // ?section=upcoming|waitlist|history opens one section (links from Home and notifications).
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("section");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from the address
+    if (q === "waitlist" || q === "history") setSection(q);
+  }, []);
+  const page = (path: string, before?: string) => `${path}${before ? `?before=${encodeURIComponent(before)}` : ""}`;
+  const loadHistory = useCallback(
+    (before?: string) =>
+      apiWithMeta<HistoryBooking[], RiderMeta>("GET", page("/me/bookings/history", before)).then((r) => {
+        setHistory((h) => (before && h ? [...h, ...r.data] : r.data));
+        setHistoryNext(r.meta.nextBefore);
+        countRider(r.meta);
+      }),
+    [],
+  );
+  const loadDrove = useCallback(
+    (before?: string) =>
+      apiWithMeta<DrivenRide[], DriverMeta>("GET", page("/rides/driving/history", before)).then((r) => {
+        setDrove((h) => (before && h ? [...h, ...r.data] : r.data));
+        setDroveNext(r.meta.nextBefore);
+        if (r.meta.totals) setDriverTotals(r.meta.totals);
+      }),
+    [],
+  );
+  // History loads only when it is opened.
+  const wantHistory = !!org && mode === "ride" && section === "history" && history === null;
+  useEffect(() => {
+    if (!wantHistory) return;
+    apiWithMeta<HistoryBooking[], RiderMeta>("GET", "/me/bookings/history").then(
+      (r) => {
+        setHistory(r.data);
+        setHistoryNext(r.meta.nextBefore);
+        countRider(r.meta);
+      },
+      () => setMsg({ tone: "error", text: "Could not load your ride history." }),
+    );
+  }, [wantHistory]);
+  const wantDrove = !!org && mode === "drive" && drove === null;
+  useEffect(() => {
+    if (!wantDrove) return;
+    apiWithMeta<DrivenRide[], DriverMeta>("GET", "/rides/driving/history").then(
+      (r) => {
+        setDrove(r.data);
+        setDroveNext(r.meta.nextBefore);
+        setDriverTotals(r.meta.totals);
+      },
+      () => setDrove([]),
+    );
+  }, [wantDrove]);
+  async function more(fn: () => Promise<void>) {
+    setMoreBusy(true);
+    await fn().catch(() => setMsg({ tone: "error", text: "Could not load more." }));
+    setMoreBusy(false);
+  }
 
   const fetchAll = useCallback(() => Promise.all([api<Booking[]>("GET", "/me/bookings"), api<Req[]>("GET", "/me/requests")]), []);
   const show = useCallback(([b, r]: [Booking[], Req[]]) => {
@@ -287,10 +433,12 @@ export default function TripsPage() {
   const [rating, setRating] = useState<string | null>(null);
   // A past trip opened with its arrow in Recent: its details show under the row and its route on the map.
   const [openPast, setOpenPast] = useState<string | null>(null);
-  const opened = mode === "ride" ? past.find((b) => b.id === openPast) : undefined;
+  const openedRecent = mode === "ride" && section === "upcoming" ? past.find((b) => b.id === openPast) : undefined;
+  const openedHistory = mode === "ride" && section === "history" ? history?.find((b) => b.id === openPast) : undefined;
+  const opened = openedRecent ?? (openedHistory ? { ...openedHistory, route: null as string | null } : undefined);
   const pending = requests.filter((r) => r.status === "PENDING");
   const recent = requests.filter((r) => r.status !== "PENDING" && r.status !== "ACCEPTED").slice(0, 6);
-  const selected = mode === "ride" ? live.find((b) => b.id === picked) ?? live[0] : undefined;
+  const selected = mode === "ride" && section === "upcoming" ? live.find((b) => b.id === picked) ?? live[0] : undefined;
   const liveState = useLiveRide(selected?.ride.id ?? null);
 
   const driveUpcoming = (driving ?? []).filter((r) => !tripIsOver(r.departAt, r.status, minute * 60_000, r.durationSeconds));
@@ -312,8 +460,8 @@ export default function TripsPage() {
     <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,440px)] xl:grid-cols-[minmax(0,1fr)_480px]">
       <div className="flex min-w-0 flex-col gap-6">
         <PageHeader
-          title="My trips"
-          sub="Rides you booked, with their PIN, and rides you drive. Switch with Ride or Drive."
+          title="My Trips"
+          sub="Rides you booked with their PIN, requests waiting for a driver, and your history. Switch with Ride or Drive."
           action={<ModeToggle value={mode} onChange={switchMode} />}
         />
         {msg && <Notice tone={msg.tone} onClose={() => setMsg(undefined)}>{msg.text}</Notice>}
@@ -336,7 +484,7 @@ export default function TripsPage() {
               <div className="flex flex-col gap-3">
                 <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-lime text-ink"><Icon name="wheel" size={16} /></span> Driving <Badge tone="neutral">{driveUpcoming.length}</Badge></h2>
                 {driveUpcoming.length === 0 && (
-                  <EmptyState icon="route" title="No rides to drive">
+                  <EmptyState icon="route" title="No Rides to Drive">
                     <Link href="/drive" className="font-extrabold text-ink underline">Offer a ride</Link> and it will show up here.
                   </EmptyState>
                 )}
@@ -379,24 +527,32 @@ export default function TripsPage() {
                 })}
               </div>
 
-              {driveDone.length > 0 && (
-                <div className="flex flex-col gap-2">
-                  <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2"><Icon name="route" size={16} /></span> Recent</h2>
+              <div className="flex flex-col gap-2">
+                <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2"><Icon name="route" size={16} /></span> Ride history</h2>
+                {driverTotals && <TimesLine items={[{ n: driverTotals.completed, label: times(driverTotals.completed, "ride completed", "rides completed"), strong: true }, { n: driverTotals.ridersCarried, label: times(driverTotals.ridersCarried, "rider carried", "riders carried") }]} />}
+                <p className="-mt-1 text-sm text-muted">Rides you drove, and past rides someone had booked. <Link href="/drive" className="font-extrabold text-ink underline">Your posted rides</Link></p>
+                {drove === null ? (
+                  <Skeleton className="h-20" />
+                ) : drove.length === 0 && driveDone.length === 0 ? (
+                  <p className="text-sm text-muted">No past rides yet.</p>
+                ) : (
                   <ul className="flex flex-col divide-y divide-line rounded-[22px] bg-white px-4 shadow-soft">
-                    {driveDone.map((r) => (
+                    {[...driveDone.filter((r) => !drove.some((d) => d.id === r.id)).map((r) => ({ id: r.id, departAt: r.departAt, originLabel: r.originLabel, destinationLabel: r.destinationLabel, status: r.status, ridersCarried: r.seatsBooked, cancelReason: null as string | null })), ...drove].map((r) => (
                       <li key={r.id}>
                         <Link href={`/drive/rides/${r.id}`} className="group flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
                           <span className="flex min-w-0 items-center gap-2"><Icon name="wheel" size={16} className="shrink-0 text-muted" /><span className="min-w-0 truncate group-hover:underline">{fmtWhen(r.departAt)} · {r.originLabel} → {r.destinationLabel}</span></span>
                           <span className="flex items-center gap-2">
-                            <Badge tone={r.status === "COMPLETED" ? "success" : "neutral"}>{r.status === "COMPLETED" ? "completed" : "over"}</Badge>
+                            {r.status === "COMPLETED" && <span className="text-xs font-bold text-muted">{r.ridersCarried} {r.ridersCarried === 1 ? "rider" : "riders"}</span>}
+                            <Badge tone={r.status === "COMPLETED" ? "success" : r.status === "CANCELLED" ? "warning" : "neutral"}>{r.status === "COMPLETED" ? "completed" : r.status === "CANCELLED" ? "cancelled" : "over"}</Badge>
                             <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-2 text-ink transition-colors group-hover:bg-line"><Icon name="arrowRight" size={16} className="transition-transform group-hover:translate-x-0.5" /></span>
                           </span>
                         </Link>
                       </li>
                     ))}
                   </ul>
-                </div>
-              )}
+                )}
+                {droveNext && <Button variant="ghost" className="self-start" loading={moreBusy} onClick={() => more(() => loadDrove(droveNext))}>Show older rides</Button>}
+              </div>
             </>
           )
         ) : bookings === null ? (
@@ -406,10 +562,12 @@ export default function TripsPage() {
           </div>
         ) : (
           <>
-            <div className="flex flex-col gap-3">
+            <SectionTabs value={section} onChange={(v) => { setSection(v); setOpenPast(null); setRating(null); }} counts={{ upcoming: live.length, waitlist: pending.length }} />
+            {section === "upcoming" && <RegularRidesList />}
+            {section === "upcoming" && <div className="flex flex-col gap-3">
               <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-lime text-ink"><Icon name="ticket" size={16} /></span> Booked <Badge tone="neutral">{live.length}</Badge></h2>
               {live.length === 0 && (
-                <EmptyState icon="ticket" title="No booked rides">
+                <EmptyState icon="ticket" title="No Booked Rides">
                   <Link href="/ride" className="font-extrabold text-ink underline">Find a ride</Link> and your PIN will show up here.
                 </EmptyState>
               )}
@@ -486,11 +644,15 @@ export default function TripsPage() {
                   </article>
                 );
               })}
-            </div>
+            </div>}
 
-            <div className="flex flex-col gap-3">
+            {section === "waitlist" && <div className="flex flex-col gap-3">
               <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFEDD5] text-[#9A3412]"><Icon name="clock" size={16} /></span> Waiting for a driver <Badge tone={pending.length ? "warning" : "neutral"}>{pending.length}</Badge></h2>
-              {pending.length === 0 && <p className="text-sm text-muted">No open requests.</p>}
+              {pending.length === 0 && (
+                <EmptyState icon="clock" title="No Requests Waiting">
+                  When you ask a driver for a seat, it waits here until they answer. <Link href="/ride" className="font-extrabold text-ink underline">Find a ride</Link>
+                </EmptyState>
+              )}
               {pending.map((r) => {
                 const total = new Date(r.expiresAt).getTime() - new Date(r.createdAt).getTime();
                 const left = Math.max(0, new Date(r.expiresAt).getTime() - now);
@@ -514,9 +676,21 @@ export default function TripsPage() {
                   </article>
                 );
               })}
-            </div>
+              {recent.length > 0 && (
+                <ul className="flex flex-col divide-y divide-line rounded-[22px] bg-white px-4 shadow-soft">
+                  {recent.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                      <span className="flex items-center gap-2"><Icon name="clock" size={16} className="text-muted" />Request · {fmtWhen(r.ride.departAt)} · {r.ride.driverName}</span>
+                      <Badge tone="neutral">{reqLabel[r.status]}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>}
 
-            {(recent.length > 0 || past.length > 0) && (
+            {section === "waitlist" && <RideAlertsList />}
+
+            {section === "upcoming" && past.length > 0 && (
               <div className="flex flex-col gap-2">
                 <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2"><Icon name="route" size={16} /></span> Recent</h2>
                 <ul className="flex flex-col divide-y divide-line rounded-[22px] bg-white px-4 shadow-soft">
@@ -560,13 +734,61 @@ export default function TripsPage() {
                     </li>
                     );
                   })}
-                  {recent.map((r) => (
-                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                      <span className="flex items-center gap-2"><Icon name="clock" size={16} className="text-muted" />Request · {fmtWhen(r.ride.departAt)} · {r.ride.driverName}</span>
-                      <Badge tone="neutral">{reqLabel[r.status]}</Badge>
-                    </li>
-                  ))}
                 </ul>
+                <button type="button" onClick={() => setSection("history")} className="w-fit text-sm font-extrabold underline">See all your past trips</button>
+              </div>
+            )}
+
+            {section === "history" && (
+              <div className="flex flex-col gap-2">
+                <h2 className="flex items-center gap-2 text-lg font-extrabold"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface-2"><Icon name="route" size={16} /></span> Ride history</h2>
+                {riderCount.totals && (
+                  <TimesLine
+                    items={[
+                      { n: riderCount.totals.completed, label: times(riderCount.totals.completed, "ride completed", "rides completed"), strong: true },
+                      { n: riderCount.totals.cancelled, label: `${riderCount.totals.cancelled} cancelled` },
+                      { n: riderCount.totals.noShow, label: times(riderCount.totals.noShow, "no-show", "no-shows") },
+                    ]}
+                  />
+                )}
+                {history === null ? (
+                  <Skeleton className="h-40" />
+                ) : history.length === 0 ? (
+                  <EmptyState icon="ticket" title="No Past Trips Yet">Trips you take show here once they are over.</EmptyState>
+                ) : (
+                  <ul className="flex flex-col divide-y divide-line rounded-[22px] bg-white px-4 shadow-soft">
+                    {history.map((b) => {
+                      const open = openPast === b.id;
+                      const again = bookAgainHref(b);
+                      return (
+                        <li key={b.id} className="flex flex-col gap-2 py-3 text-sm">
+                          <span className="flex flex-wrap items-center justify-between gap-2">
+                            <button type="button" aria-expanded={open} onClick={() => setOpenPast(open ? null : b.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline">
+                              <Icon name="ticket" size={16} className="shrink-0 text-muted" />
+                              <span className="min-w-0 truncate">{fmtWhen(b.ride.departAt)} · {b.ride.driverName} · {b.pickupLabel} → {b.dropLabel}</span>
+                            </button>
+                            <span className="flex flex-wrap items-center gap-2">
+                              {b.status === "COMPLETED" && !b.ride.ratedDriver && rating !== b.id && <Button variant="soft" className="h-8 px-3" onClick={() => setRating(b.id)}>★ Rate</Button>}
+                              {again && <Link href={again} className="inline-flex h-8 items-center gap-1 rounded-full bg-lime px-3 text-xs font-extrabold text-ink hover:brightness-95"><Icon name="search" size={13} /> Book again</Link>}
+                              <Badge tone={b.status === "COMPLETED" ? "success" : "neutral"}>{historyLabel(b.status)}</Badge>
+                              <button type="button" aria-expanded={open} aria-label={open ? "Hide trip details" : "Show trip details"} onClick={() => setOpenPast(open ? null : b.id)} className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-2 text-ink transition-colors hover:bg-line">
+                                <Icon name="chevronDown" size={16} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+                              </button>
+                            </span>
+                          </span>
+                          {open && <PastTripDetails b={b} label={historyLabel(b.status)} withDriver={riderCount.withDriver[b.ride.driverMembershipId]} />}
+                          {rating === b.id && (
+                            <Stars
+                              busy={busy === `rate${b.id}`}
+                              onRate={(stars, tags) => act(`rate${b.id}`, () => api("POST", `/rides/${b.ride.id}/ratings`, { rateeMembershipId: b.ride.driverMembershipId, stars, tags }), "Thanks for rating.").then(() => { setRating(null); return loadHistory(); })}
+                            />
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {historyNext && <Button variant="ghost" className="self-start" loading={moreBusy} onClick={() => more(() => loadHistory(historyNext))}>Show older trips</Button>}
               </div>
             )}
           </>
@@ -577,7 +799,7 @@ export default function TripsPage() {
         <div className="lg:sticky lg:top-[84px]">
           <MapView routes={routes} markers={markers} vehicles={!opened && liveState.location ? [{ id: "car", at: liveState.location, label: selected?.ride.driverName }] : []} followId={!opened && liveState.live?.ride.status === "IN_PROGRESS" ? "car" : null} className="h-64 sm:h-80 lg:h-[calc(100vh-108px)]">
             {opened ? (
-              <span className="rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold shadow-lift backdrop-blur">{fmtWhen(opened.ride.departAt)} · {opened.ride.driverName} · {pastLabel(opened)}</span>
+              <span className="rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold shadow-lift backdrop-blur">{fmtWhen(opened.ride.departAt)} · {opened.ride.driverName} · {openedHistory ? historyLabel(openedHistory.status) : pastLabel(openedRecent!)}</span>
             ) : selected ? (
               <span className="rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold shadow-lift backdrop-blur">{fmtWhen(selected.ride.departAt)} · {selected.ride.driverName}</span>
             ) : selectedDrive ? (

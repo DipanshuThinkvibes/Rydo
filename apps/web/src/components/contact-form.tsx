@@ -39,8 +39,8 @@ export function ContactForm() {
     return (
       <div role="status" className="flex flex-col items-start gap-3 rounded-[28px] bg-lime p-8">
         <span aria-hidden="true" className="flex h-12 w-12 items-center justify-center rounded-full bg-ink text-xl text-lime">✓</span>
-        <h2 className="text-2xl font-extrabold">Thanks, we got your request.</h2>
-        <p className="max-w-md text-ink/80">We sent a confirmation to <b>{f.workEmail}</b>. The RYDO team will contact you within 2 working days to set up your company.</p>
+        <h2 className="text-2xl font-extrabold">Thank you for contacting us.</h2>
+        <p className="max-w-md text-ink/80">We will connect with you soon.</p>
         <Button variant="primary" onClick={() => { setF(blank); setSent(false); }}>Send another request</Button>
       </div>
     );

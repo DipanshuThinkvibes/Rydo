@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ContactForm } from "@/components/contact-form";
 
-export const metadata: Metadata = { title: "Contact us", description: "Tell us about your company and the RYDO team will set up your offices, admins and employees." };
+export const metadata: Metadata = { title: "Contact Us", description: "Tell us about your company and the RYDO team will set up your offices, admins and employees." };
 
 const steps = [
   ["You send this form", "Tell us who you are and how big your company is."],

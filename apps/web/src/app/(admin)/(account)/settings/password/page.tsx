@@ -41,7 +41,7 @@ export default function ChangePasswordPage() {
   return (
     <div className="grid gap-5 lg:grid-cols-5">
       <div className="lg:col-span-3">
-        <Section icon="key" title="Change password" sub="Use at least 8 characters with a letter and a number.">
+        <Section icon="key" title="Change Password" sub="Use at least 8 characters with a letter and a number.">
           <form onSubmit={save} className="flex flex-col gap-4">
             <Input id="pw-current" label="Current password" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} error={fields.currentPassword} />
             <Input id="pw-new" label="New password" type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} error={fields.newPassword} />
@@ -53,7 +53,7 @@ export default function ChangePasswordPage() {
         </Section>
       </div>
       <div className="lg:col-span-2">
-        <Section icon="shield" title="A strong password">
+        <Section icon="shield" title="A Strong Password">
           <ul className="flex flex-col gap-2 text-sm">
             {[
               ["At least 8 characters", next.length >= 8],

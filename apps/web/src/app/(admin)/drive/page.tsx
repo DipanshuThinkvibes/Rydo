@@ -60,7 +60,7 @@ export default function DrivePage() {
       ) : (
         <>
           {!profile && (
-            <Card title="Become a driver" icon="wheel" tone="lime" className="flex flex-col gap-1">
+            <Card title="Become a Driver" icon="wheel" tone="lime" className="flex flex-col gap-1">
               <p className="text-sm text-muted">Seven short steps: photo, licence, vehicle, papers, vehicle photos and safety guidelines. We check your vehicle first. When it passes, your company HR approves you and you can offer rides.</p>
             </Card>
           )}
@@ -187,21 +187,21 @@ function Driving({ profile, onVerifiedRoles }: { profile: Profile; onVerifiedRol
           {stats.map((s, i) => (
             <div key={s.k} style={{ animationDelay: `${i * 60}ms` }} className={`flex animate-rise flex-col gap-2 rounded-[22px] p-4 shadow-soft ${s.hot ? "bg-lime" : "bg-white"}`}>
               <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${s.hot ? "bg-ink text-lime" : "bg-surface-2"}`}><Icon name={s.icon} size={18} /></span>
-              <span className="text-2xl font-extrabold tabular-nums">{rides ? s.v : "–"}</span>
-              <span className="text-xs font-bold text-muted">{s.k}</span>
+              <span className="text-3xl font-extrabold tabular-nums">{rides ? s.v : "–"}</span>
+              <span className="text-base font-extrabold text-ink/80">{s.k}</span>
             </div>
           ))}
         </div>
 
         <div className="flex flex-col gap-3">
           <h2 className="flex flex-wrap items-center gap-2 text-lg font-extrabold">
-            My upcoming rides
+            My Upcoming Rides
             {day && <button type="button" onClick={() => setDay(null)} className="inline-flex items-center gap-1 rounded-full bg-ink px-3 py-1 text-xs font-extrabold text-lime">{fmtDay(`${day}T12:00:00`)} <Icon name="x" size={12} /></button>}
           </h2>
           {rides !== null && list.length > 0 && <RideCalendar rides={list} selected={day} onPick={(d) => setDay(d === day ? null : d)} />}
           {day && shown.length === 0 && <p className="rounded-2xl bg-surface p-4 text-sm text-muted">No ride on this day.</p>}
           {rides === null && [0, 1, 2].map((i) => <Skeleton key={i} className="h-20" />)}
-          {rides !== null && list.length === 0 && <EmptyState icon="route" title="No rides yet">Publish your daily route below. Rides open for the next 14 days.</EmptyState>}
+          {rides !== null && list.length === 0 && <EmptyState icon="route" title="No Rides Yet">Publish your daily route below. Rides open for the next 14 days.</EmptyState>}
           <ul className="flex flex-col gap-2">
             {shown.map((r, i) => (
               <li key={r.id} style={{ animationDelay: `${i * 40}ms` }} className="animate-rise">
@@ -232,7 +232,7 @@ function Driving({ profile, onVerifiedRoles }: { profile: Profile; onVerifiedRol
           </ul>
         </div>
 
-        <Card title="Publish a ride" sub="Your daily route: riders on the way can ask for a seat." icon="route" tone="lime" aside={livePreview && <Badge tone="lime">{fmtKm(livePreview.distanceMeters)} · {fmtMin(livePreview.durationSeconds)} drive</Badge>}>
+        <Card title="Publish a Ride" sub="Your daily route: riders on the way can ask for a seat." icon="route" tone="lime" aside={livePreview && <Badge tone="lime">{fmtKm(livePreview.distanceMeters)} · {fmtMin(livePreview.durationSeconds)} drive</Badge>}>
           <form onSubmit={publish} className="flex flex-col gap-4">
             <FormStep n={1} title="Route" hint="Where you start and where you go.">
               <div className="relative flex flex-col gap-3 pl-6">
@@ -332,14 +332,15 @@ function Driving({ profile, onVerifiedRoles }: { profile: Profile; onVerifiedRol
 
         {plans.some((p) => p.active) && (
           <div className="flex flex-col gap-2">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold"><Icon name="calendar" size={18} /> My ride plans</h2>
+            <h2 className="flex items-center gap-2 text-lg font-extrabold"><Icon name="calendar" size={18} /> My Ride Plans</h2>
             {plans.filter((p) => p.active).map((p) => (
               <div key={p.id} className="flex flex-wrap items-center gap-3 rounded-[22px] bg-white p-4 shadow-soft ring-1 ring-line/70">
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-2"><Icon name="calendar" size={18} /></span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="font-extrabold">{p.daysOfWeek.map((d) => DAYS[d - 1]).join(", ") || p.oneOffDate} · {p.departTime}{p.returnTime ? `, back ${p.returnTime}` : ""}</span>
+                <Link href={`/drive/plans/${p.id}`} className="group flex min-w-0 flex-1 flex-col">
+                  <span className="font-extrabold group-hover:underline">{p.daysOfWeek.map((d) => DAYS[d - 1]).join(", ") || p.oneOffDate} · {p.departTime}{p.returnTime ? `, back ${p.returnTime}` : ""}</span>
                   <span className="text-sm text-muted">{p.originLabel} → {p.destinationLabel} · {p.seats} seats · {p.upcomingRides} upcoming rides{p.womenOnly ? " · women only" : ""}</span>
-                </span>
+                </Link>
+                <Link href={`/drive/plans/${p.id}`} className="inline-flex h-10 items-center rounded-2xl bg-surface-2 px-4 text-sm font-extrabold hover:bg-line">Edit</Link>
                 <Button variant="ghost" loading={busy === p.id} disabled={!!busy} onClick={() => confirm("Stop this plan? Its future rides are cancelled.") && act(p.id, () => api("DELETE", `/ride-plans/${p.id}`), (r) => `Stopped. ${(r as { cancelledRides: number }).cancelledRides} future rides cancelled.`)}>Stop</Button>
               </div>
             ))}

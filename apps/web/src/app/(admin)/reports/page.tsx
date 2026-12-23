@@ -11,8 +11,9 @@ import { DayChart } from "@/components/day-chart";
 interface Summary {
   totals: Record<string, number>;
   series: { day: string; rides: number; bookings: number }[];
-  drivers: { name: string; rides: number; riders: number; rating: number | null }[];
-  departments: { department: string; trips: number; riders: number }[];
+  drivers: { name: string; rides: number; riders: number; ratings: number; rating: number | null }[];
+  /** Rides offered by each team's drivers, best rated first. A rating shows only after 5 ratings. */
+  departments: { department: string; rides: number; drivers: number; ratings: number; rating: number | null }[];
 }
 type Preset = "month" | "last" | "30" | "custom";
 
@@ -52,14 +53,14 @@ export default function ReportsPage() {
   if (!allowed) return <Notice tone="error">Only company admins can see reports.</Notice>;
 
   const t = data?.totals ?? {};
-  const fill = t.seatsOffered ? Math.round(((t.seatsBooked ?? 0) / t.seatsOffered) * 100) : 0;
+  const pct = t.employees ? Math.round(((t.usingRydo ?? 0) / t.employees) * 100) : 0;
   const tiles: { k: string; v: string | number; sub?: string; icon: IconName }[] = [
-    { k: "Rides offered", v: t.ridesOffered ?? 0, sub: `${t.ridesCompleted ?? 0} completed`, icon: "car" },
-    { k: "Seats booked", v: t.seatsBooked ?? 0, sub: `${fill}% of ${t.seatsOffered ?? 0} offered`, icon: "ticket" },
-    { k: "Trips taken", v: t.tripsCompleted ?? 0, sub: `${t.activeRiders ?? 0} riders · ${t.activeDrivers ?? 0} drivers`, icon: "users" },
-    { k: "Km shared", v: (t.sharedKm ?? 0).toLocaleString("en-IN"), sub: "seat-km not driven alone", icon: "route" },
-    { k: "CO₂ saved (est.)", v: `${(t.co2SavedKg ?? 0).toLocaleString("en-IN")} kg`, sub: "at 120 g per car-km", icon: "sparkle" },
-    { k: "No-shows · late cancels", v: `${t.noShows ?? 0} · ${t.lateCancels ?? 0}`, sub: t.sosRaised ? `${t.sosRaised} SOS raised` : "no SOS", icon: "alert" },
+    { k: "Employees", v: t.employees ?? 0, sub: t.pendingApprovals ? `${t.pendingApprovals} waiting for approval` : "none waiting for approval", icon: "users" },
+    { k: "Using RYDO", v: `${pct}%`, sub: `${t.usingRydo ?? 0} people rode or drove`, icon: "route" },
+    { k: "People joined", v: t.joined ?? 0, sub: "in this period", icon: "plus" },
+    { k: "Verified drivers", v: t.verifiedDrivers ?? 0, sub: t.newDrivers ? `${t.newDrivers} new in this period` : "no new ones in this period", icon: "wheel" },
+    { k: "Average ride rating", v: t.avgRating ? `★ ${t.avgRating.toFixed(1)}` : "—", sub: `from ${t.ratings ?? 0} ${t.ratings === 1 ? "rating" : "ratings"}`, icon: "star" },
+    { k: "Issues reported", v: t.issuesReported ?? 0, sub: t.issuesOpen ? `${t.issuesOpen} still open` : "none open", icon: "flag" },
   ];
 
   const get = async (kind: "rides" | "bookings" | "employees") => {
@@ -75,7 +76,7 @@ export default function ReportsPage() {
   };
 
   return (
-    <section className="flex max-w-6xl flex-col gap-6">
+    <section className="flex w-full flex-col gap-6">
       <PageHeader title="Reports" sub="How your company uses RYDO. Exports open in Excel." />
 
       <div className="flex flex-wrap items-end gap-3">
@@ -105,9 +106,9 @@ export default function ReportsPage() {
         {tiles.map((x, i) => (
           <div key={x.k} style={{ animationDelay: `${i * 50}ms` }} className="flex animate-rise flex-col gap-2 rounded-[22px] bg-white p-4 shadow-soft">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-2"><Icon name={x.icon} size={18} /></span>
-            {data ? <span className="text-2xl font-extrabold tabular-nums">{x.v}</span> : <Skeleton className="h-8 w-16" />}
-            <span className="text-xs font-bold text-muted">{x.k}</span>
-            {x.sub && <span className="text-xs text-muted">{x.sub}</span>}
+            {data ? <span className="text-3xl font-extrabold tabular-nums">{x.v}</span> : <Skeleton className="h-8 w-16" />}
+            <span className="text-base font-extrabold text-ink/80">{x.k}</span>
+            {x.sub && <span className="text-sm font-semibold text-muted">{x.sub}</span>}
           </div>
         ))}
       </div>
@@ -116,18 +117,19 @@ export default function ReportsPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="flex flex-col gap-3">
-          <h2 className="text-lg font-extrabold">Top drivers</h2>
-          {data && data.drivers.length === 0 && <EmptyState icon="wheel" title="No completed rides yet">Drivers appear here after their first completed ride.</EmptyState>}
+          <h2 className="text-lg font-extrabold">Top Drivers</h2>
+          <p className="-mt-2 text-sm text-muted">Average rating shows once a driver has 5 ratings.</p>
+          {data && data.drivers.length === 0 && <EmptyState icon="wheel" title="No Completed Rides Yet">Drivers appear here after their first completed ride.</EmptyState>}
           {data && data.drivers.length > 0 && (
             <table className="w-full text-sm">
-              <thead><tr className="text-left text-xs font-bold text-muted"><th className="py-1.5 font-bold">Driver</th><th className="py-1.5 text-right font-bold">Rides</th><th className="py-1.5 text-right font-bold">Riders carried</th><th className="py-1.5 text-right font-bold">Rating</th></tr></thead>
+              <thead><tr className="text-left text-sm font-bold text-muted"><th className="py-1.5 font-bold">Driver</th><th className="py-1.5 text-right font-bold">Rides</th><th className="py-1.5 text-right font-bold">Riders carried</th><th className="py-1.5 text-right font-bold">Rating</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {data.drivers.map((d, i) => (
                   <tr key={d.name + i}>
                     <td className="py-2 font-bold">{i === 0 && <Badge tone="lime">top</Badge>} {d.name}</td>
                     <td className="py-2 text-right tabular-nums">{d.rides}</td>
                     <td className="py-2 text-right font-extrabold tabular-nums">{d.riders}</td>
-                    <td className="py-2 text-right tabular-nums">{d.rating ? `★ ${d.rating.toFixed(1)}` : "—"}</td>
+                    <td className="py-2 text-right tabular-nums">{d.rating != null ? <>★ {d.rating.toFixed(1)} <span className="text-sm text-muted">({d.ratings})</span></> : <span className="text-sm text-muted" title="Shown after 5 ratings">{d.ratings}/5 ratings</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -135,20 +137,23 @@ export default function ReportsPage() {
           )}
         </Card>
         <Card className="flex flex-col gap-3">
-          <h2 className="text-lg font-extrabold">By department</h2>
-          {data && data.departments.length === 0 && <EmptyState icon="layers" title="No trips yet">Trips taken show up here by the rider&apos;s department.</EmptyState>}
+          <h2 className="text-lg font-extrabold">Teams by Ride Rating</h2>
+          <p className="-mt-2 text-sm text-muted">Rides offered by each team&apos;s drivers, best rated first. A rating shows once a team has 5 ratings.</p>
+          {data && data.departments.length === 0 && <EmptyState icon="layers" title="No Rides Yet">Teams show up here once their drivers offer rides.</EmptyState>}
           {data && data.departments.length > 0 && (
-            <ul className="flex flex-col gap-2">
-              {data.departments.map((d) => {
-                const maxTrips = data.departments[0].trips || 1;
-                return (
-                  <li key={d.department} className="flex flex-col gap-1 text-sm">
-                    <span className="flex justify-between"><span className="font-bold">{d.department}</span><span className="text-muted">{d.trips} trips · {d.riders} riders</span></span>
-                    <span className="h-2 overflow-hidden rounded-full bg-surface-2"><span className="block h-full rounded-full bg-sky" style={{ width: `${(d.trips / maxTrips) * 100}%` }} /></span>
-                  </li>
-                );
-              })}
-            </ul>
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-sm font-bold text-muted"><th className="py-1.5 font-bold">Team</th><th className="py-1.5 text-right font-bold">Rides offered</th><th className="py-1.5 text-right font-bold">Drivers</th><th className="py-1.5 text-right font-bold">Rating</th></tr></thead>
+              <tbody className="divide-y divide-line">
+                {data.departments.map((d, i) => (
+                  <tr key={d.department}>
+                    <td className="py-2 font-bold">{i === 0 && d.rating != null && <Badge tone="lime">top</Badge>} {d.department}</td>
+                    <td className="py-2 text-right font-extrabold tabular-nums">{d.rides}</td>
+                    <td className="py-2 text-right tabular-nums">{d.drivers}</td>
+                    <td className="py-2 text-right tabular-nums">{d.rating != null ? <>★ {d.rating.toFixed(1)} <span className="text-sm text-muted">({d.ratings})</span></> : <span className="text-sm text-muted">{d.ratings}/5 ratings</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </Card>
       </div>

@@ -383,7 +383,7 @@ export function DriverApplication({ initial, onVerified }: { initial: DriverProf
         <>
           <Card className="flex flex-col gap-3">
             <span className="w-fit rounded-full bg-lime px-3 py-1 text-xs font-extrabold text-ink">{done} of 7 steps in</span>
-            <h2 className="text-2xl font-extrabold">Offer your empty seats</h2>
+            <h2 className="text-2xl font-extrabold">Offer Your Empty Seats</h2>
             <p className="text-sm text-muted">Drive colleagues who live on your route. Finish these steps in any order; we check your vehicle first, then your HR checks the rest before your first ride.</p>
             <div className="grid grid-cols-7 gap-1.5" aria-hidden="true">
               {rows.map((x) => <span key={x.n} className={`h-1.5 rounded-full ${x.done ? "bg-ink" : "bg-line-strong"}`} />)}
@@ -415,7 +415,7 @@ export function DriverApplication({ initial, onVerified }: { initial: DriverProf
 
           {result && !result.passed && (
             <Card className="flex flex-col gap-3 ring-1 ring-warning/40">
-              <h3 className="flex items-center gap-2 text-lg font-extrabold"><Icon name="alert" size={18} className="text-warning" /> We found {result.checks.filter((c) => !c.passed).length} {result.checks.filter((c) => !c.passed).length === 1 ? "thing" : "things"} to fix</h3>
+              <h3 className="flex items-center gap-2 text-lg font-extrabold"><Icon name="alert" size={18} className="text-warning" /> We Found {result.checks.filter((c) => !c.passed).length} {result.checks.filter((c) => !c.passed).length === 1 ? "thing" : "things"} to fix</h3>
               <p className="text-sm text-muted">Nothing was sent to HR. Fix these and send again.</p>
               <CheckList checks={[...result.checks].sort((a, b) => Number(a.passed) - Number(b.passed))} onFix={setStep} />
             </Card>
@@ -674,7 +674,7 @@ export function VehicleStep({ p, vehicle, busy, onSave, onBack, asDefault = true
         {onBack && <StepHeader title="Vehicle details" onBack={onBack} />}
         <Card className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-extrabold">Your vehicle</h2>
+            <h2 className="text-lg font-extrabold">Your Vehicle</h2>
             <Button variant="ghost" className="h-9" onClick={() => setEditing(true)}>Edit</Button>
           </div>
           <p className="text-sm">{vehicle.color} {vehicle.make} {vehicle.model}{vehicle.manufactureYear ? ` · ${vehicle.manufactureYear}` : ""} · <Plate plate={vehicle.plateNumber} /> · {vehicle.type === "CAR" ? `${vehicle.seatCapacity} passenger seats` : "bike"}{vehicle.fuelType ? ` · ${FUEL_LABEL[vehicle.fuelType as keyof typeof FUEL_LABEL] ?? vehicle.fuelType}` : ""}{vehicle.hasAc ? " · AC" : ""}</p>
@@ -824,7 +824,7 @@ function WithHr({ p, vehicle, reload, run, msg, busy }: { p: DriverProfile; vehi
       ))}
       {vehicle?.checkResults && (
         <Card className="flex flex-col gap-3">
-          <h3 className="font-extrabold">What we checked on {vehicle.plateNumber}</h3>
+          <h3 className="font-extrabold">What We Checked on {vehicle.plateNumber}</h3>
           <CheckList checks={vehicle.checkResults} />
         </Card>
       )}

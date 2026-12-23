@@ -56,7 +56,7 @@ export default function VehiclesPage() {
     return (
       <section className="flex max-w-3xl flex-col gap-5">
         <PageHeader title="Vehicles" sub="Your vehicles and their checks." />
-        <EmptyState icon="car" title="Become a driver first">
+        <EmptyState icon="car" title="Become a Driver First">
           Vehicles are checked as part of your driver application. <Link href="/drive" className="font-extrabold text-ink underline">Open Drive</Link> to apply.
         </EmptyState>
       </section>

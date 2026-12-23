@@ -6,7 +6,7 @@ import { api, RequestError } from "@/lib/api";
 import { inDays, type LicenseRow } from "@/lib/licenses";
 import { Button, Notice, Textarea, fieldClass } from "@/components/ui";
 
-type Mode = "issue" | "pause" | "resume" | "revoke" | null;
+type Mode = "issue" | "update" | "pause" | "resume" | "revoke" | null;
 
 const PRESETS: { label: string; days: number | null }[] = [
   { label: "1 month", days: 30 },
@@ -20,10 +20,15 @@ const PRESETS: { label: string; days: number | null }[] = [
  * The buttons that manage one licence: issue or renew with an end date, pause, resume, revoke.
  * Every change asks for a short reason where it is a pause or revoke, and is kept in the activity log.
  */
-export function LicenseControls({ orgId, product, state, endsOn, onChanged }: { orgId: string; product: LicenseProduct; state: LicenseRow["state"]; endsOn?: string | null; onChanged: () => void }) {
+export function LicenseControls({ orgId, product, state, endsOn, startsOn, notes, limits, onChanged }: { orgId: string; product: LicenseProduct; state: LicenseRow["state"]; endsOn?: string | null; startsOn?: string; notes?: string | null; limits?: { seatLimit?: number | null; vehicleLimit?: number | null }; onChanged: () => void }) {
   const [mode, setMode] = useState<Mode>(null);
+  // Campus counts students and buses. Sent only when changed here, so renewing elsewhere keeps the limits.
+  const [seats, setSeats] = useState(limits?.seatLimit != null ? String(limits.seatLimit) : "");
+  const [vehicles, setVehicles] = useState(limits?.vehicleLimit != null ? String(limits.vehicleLimit) : "");
+  const [limitsTouched, setLimitsTouched] = useState(false);
   const [end, setEnd] = useState<string | null>(endsOn ? endsOn.slice(0, 10) : inDays(365));
   const [reason, setReason] = useState("");
+  const [u, setU] = useState({ start: startsOn ? startsOn.slice(0, 10) : "", end: endsOn ? endsOn.slice(0, 10) : "", notes: notes ?? "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const base = `/admin/platform/organizations/${orgId}/licenses/${product}`;
@@ -52,8 +57,9 @@ export function LicenseControls({ orgId, product, state, endsOn, onChanged }: { 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-2">
-        <Button variant={issued ? "ghost" : "primary"} className="h-9" onClick={() => open("issue")}>{issued ? "Renew or change dates" : "Issue licence"}</Button>
-        {state === "ACTIVE" || state === "SCHEDULED" ? <Button variant="ghost" className="h-9" onClick={() => open("pause")}>Pause</Button> : null}
+        <Button variant={issued ? "ghost" : "primary"} className="h-9" onClick={() => open("issue")}>{issued ? "Renew" : "Issue licence"}</Button>
+        {issued && <Button variant="ghost" className="h-9" onClick={() => open("update")}>Update</Button>}
+        {state === "ACTIVE" || state === "SCHEDULED" ? <Button variant="ghost" className="h-9" onClick={() => open("pause")}>Hold</Button> : null}
         {state === "SUSPENDED" && <Button variant="ghost" className="h-9" onClick={() => open("resume")}>Resume</Button>}
         {issued && state !== "REVOKED" && <Button variant="ghost" className="h-9 text-danger" onClick={() => open("revoke")}>Revoke</Button>}
       </div>
@@ -74,20 +80,62 @@ export function LicenseControls({ orgId, product, state, endsOn, onChanged }: { 
             <input type="date" className={`${fieldClass} px-3`} value={end ?? ""} min={inDays(0)} onChange={(e) => setEnd(e.target.value || null)} />
           </label>
           <p className="text-xs text-muted">{end ? "The licence works through the end of that day." : "The licence has no end date until you change it."}</p>
-          <Button className="self-start" loading={busy} onClick={() => run(() => api("PUT", base, { expiresAt: end }))}>{issued ? "Save licence" : "Issue licence"}</Button>
+          {product === "CAMPUS" && (
+            <div className="grid max-w-md grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1.5 text-sm font-bold">
+                Students
+                <input inputMode="numeric" placeholder="No limit" className={`${fieldClass} px-3`} value={seats} onChange={(e) => { setSeats(e.target.value.replace(/\D/g, "")); setLimitsTouched(true); }} />
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-bold">
+                Buses
+                <input inputMode="numeric" placeholder="No limit" className={`${fieldClass} px-3`} value={vehicles} onChange={(e) => { setVehicles(e.target.value.replace(/\D/g, "")); setLimitsTouched(true); }} />
+              </label>
+            </div>
+          )}
+          <Button
+            className="self-start"
+            loading={busy}
+            onClick={() => run(() => api("PUT", base, { expiresAt: end, ...(product === "CAMPUS" && (limitsTouched || !issued) ? { seatLimit: seats ? Number(seats) : null, vehicleLimit: vehicles ? Number(vehicles) : null } : {}) }))}
+          >
+            {issued ? "Save licence" : "Issue licence"}
+          </Button>
         </div>
+      )}
+
+      {mode === "update" && (
+        <form
+          className="flex animate-rise flex-col gap-3 rounded-2xl bg-surface p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => api("PATCH", base, { ...(u.start ? { startsAt: u.start } : {}), expiresAt: u.end || null, notes: u.notes.trim() || null }));
+          }}
+        >
+          <div className="flex flex-wrap gap-3">
+            <label className="flex min-w-[160px] flex-col gap-1.5 text-sm font-bold">
+              Starts on
+              <input type="date" className={`${fieldClass} px-3`} value={u.start} onChange={(e) => setU({ ...u, start: e.target.value })} />
+            </label>
+            <label className="flex min-w-[160px] flex-col gap-1.5 text-sm font-bold">
+              Valid until
+              <input type="date" className={`${fieldClass} px-3`} value={u.end} min={u.start || undefined} onChange={(e) => setU({ ...u, end: e.target.value })} />
+            </label>
+          </div>
+          <Textarea id={`lic-notes-${orgId}-${product}`} label="Notes (seats, contract, invoice…)" value={u.notes} onChange={(e) => setU({ ...u, notes: e.target.value })} rows={2} maxLength={300} />
+          <p className="text-xs text-muted">{u.end ? "Changes the dates and notes only." : "No end date: the licence runs until you change it."} {state === "SUSPENDED" || state === "REVOKED" ? "It stays " + (state === "SUSPENDED" ? "on hold" : "revoked") + "." : ""}</p>
+          <Button type="submit" className="self-start" loading={busy}>Save changes</Button>
+        </form>
       )}
 
       {(mode === "pause" || mode === "resume" || mode === "revoke") && (
         <div className="flex animate-rise flex-col gap-3 rounded-2xl bg-surface p-4">
-          <Textarea label={mode === "pause" ? "Why are you pausing it?" : mode === "resume" ? "Why are you resuming it?" : "Why are you revoking it?"} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={300} />
+          <Textarea label={mode === "pause" ? "Why are you putting it on hold?" : mode === "resume" ? "Why are you resuming it?" : "Why are you revoking it?"} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={300} />
           <p className="text-xs text-muted">
             {mode === "pause" && "The company loses this product straight away. You can resume it any time."}
             {mode === "resume" && "The company gets this product back straight away."}
             {mode === "revoke" && "The company loses this product straight away. To bring it back later, issue it again."}
           </p>
           <Button className="self-start" variant={mode === "revoke" ? "danger" : "primary"} loading={busy} disabled={reason.trim().length < 5} onClick={() => run(() => api("POST", `${base}/${mode === "pause" ? "suspend" : mode}`, { reason }))}>
-            {mode === "pause" ? "Pause licence" : mode === "resume" ? "Resume licence" : "Revoke licence"}
+            {mode === "pause" ? "Put licence on hold" : mode === "resume" ? "Resume licence" : "Revoke licence"}
           </Button>
         </div>
       )}

@@ -98,7 +98,7 @@ export default function ManageSurveysPage() {
   }
 
   return (
-    <section className="flex max-w-4xl flex-col gap-5">
+    <section className="flex w-full flex-col gap-5">
       <PageHeader title="Surveys" sub="Ask everyone, or just riders or drivers. Answers are anonymous." action={!support && !showForm ? <Button onClick={() => setShowForm(true)}>New survey</Button> : undefined} />
       {msg && <Notice tone={msg.tone} onClose={() => setMsg(undefined)}>{msg.text}</Notice>}
 
@@ -133,13 +133,13 @@ export default function ManageSurveysPage() {
         </Card>
       )}
 
-      {list?.length === 0 && !showForm && <EmptyState icon="clipboard" title="No surveys yet">Create one to hear from your employees.</EmptyState>}
+      {list?.length === 0 && !showForm && <EmptyState icon="clipboard" title="No Surveys Yet">Create one to hear from your employees.</EmptyState>}
       {list?.map((s) => (
         <Card key={s.id}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-lg font-extrabold">{s.title}</span>
             <Badge tone={TONE[s.status]}>{s.status.toLowerCase()}</Badge>
-            <span className="ml-auto text-xs text-muted">
+            <span className="ml-auto text-sm text-muted">
               {s.status === "DRAFT" ? "Not sent yet" : `${s.responses}/${s.audienceSize} answered${s.publishedAt ? ` · sent ${fmtDay(s.publishedAt)}` : ""}`}
             </span>
           </div>

@@ -59,7 +59,7 @@ function CompanyStep({ onPick, onGoogle }: { onPick: (c: CompanyInfo) => void; o
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h1 className="text-2xl font-extrabold">Find your company</h1>
+        <h1 className="text-2xl font-extrabold">Find Your Company</h1>
         <p className="mt-1.5 text-sm text-muted">Type the name of the company you work for. It must already be on RYDO.</p>
       </div>
       <div className="relative">
@@ -165,7 +165,7 @@ function VerifyStep({ email, onVerified, onBack }: { email: string; onVerified: 
   return (
     <form onSubmit={verify} className="flex flex-col gap-5">
       <div>
-        <h1 className="text-2xl font-extrabold">Verify your email</h1>
+        <h1 className="text-2xl font-extrabold">Verify Your Email</h1>
         <p className="mt-1.5 text-sm text-muted">We sent a 6-digit code to <b className="text-ink">{email}</b>. It can take a minute to arrive.</p>
       </div>
       <Input id="code" label="6-digit code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(e) => setCode(digitsOnly(e.target.value))} />
@@ -188,7 +188,7 @@ function DoneStep({ company, details }: { company: CompanyInfo; details: Employe
     <div role="status" className="flex flex-col gap-5">
       <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-full bg-lime text-2xl">✓</span>
       <div>
-        <h1 className="text-2xl font-extrabold">Thank you, {details.fullName.split(" ")[0]}!</h1>
+        <h1 className="text-2xl font-extrabold">Thank You, {details.fullName.split(" ")[0]}!</h1>
         <p className="mt-1.5 text-sm text-muted">Your request has been sent to the HR team at <b className="text-ink">{company.name}</b>. Once they approve your account, we will inform you by email at <b className="text-ink">{details.workEmail}</b>.</p>
       </div>
       <ol className="flex flex-col gap-3 rounded-2xl bg-surface p-4 text-sm" aria-label="What happens next">

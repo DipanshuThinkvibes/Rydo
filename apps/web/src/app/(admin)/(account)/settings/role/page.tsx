@@ -9,6 +9,35 @@ type Tool = { href: string; icon: IconName; t: string; d: string };
 
 /** What each persona can do and where to do it: shortcuts that match who you are. */
 const TOOLS: Record<PersonaKey, { heading: string; can: string[]; tools: Tool[] }> = {
+  // RYDO Campus (schools and colleges)
+  TRANSPORT_INCHARGE: {
+    heading: "You run the school buses",
+    can: ["Add buses, drivers and attendants", "Create routes and stops", "Add students and invite parents", "Take the school live for parents"],
+    tools: [
+      { href: "/campus", icon: "sparkle", t: "Transport dashboard", d: "Alerts, routes and to-dos" },
+      { href: "/campus/setup", icon: "clipboard", t: "Go-live setup", d: "Steps before the first trip" },
+      { href: "/campus/routes", icon: "route", t: "Routes & stops", d: "Stops, times, bus and crew" },
+      { href: "/campus/students", icon: "users", t: "Students", d: "Stops, parents, pickups" },
+    ],
+  },
+  PRINCIPAL: {
+    heading: "You oversee school transport",
+    can: ["See every bus, route, student and parent", "You can look, but not change anything"],
+    tools: [{ href: "/campus", icon: "sparkle", t: "Transport dashboard", d: "How the buses are doing" }],
+  },
+  FRONT_OFFICE: {
+    heading: "You keep student records up to date",
+    can: ["Add students and change their stop", "Invite, approve and remove parents", "Add people who may collect a child"],
+    tools: [
+      { href: "/campus/students", icon: "users", t: "Students", d: "Stops, parents, pickups" },
+      { href: "/campus/parents", icon: "user", t: "Parent access", d: "Who has joined" },
+    ],
+  },
+  ACCOUNTS: { heading: "You look after transport fees", can: ["Fees come with the Fees add-on in a later release"], tools: [] },
+  BUS_DRIVER: { heading: "You drive a school bus", can: ["The driver app comes in the next release"], tools: [] },
+  ATTENDANT: { heading: "You look after children on the bus", can: ["The attendant app comes in the next release"], tools: [] },
+  PARENT: { heading: "You follow your child's school bus", can: ["The parent app comes in the next release"], tools: [] },
+  STUDENT: { heading: "You travel on the college bus", can: ["The student app comes in a later release"], tools: [] },
   OWNER: {
     heading: "You run RYDO",
     can: ["Set up clients and give them licences", "Block or unblock a person in any company", "Watch reports and safety across every client", "See only the numbers you need, never private details"],
@@ -35,7 +64,7 @@ const TOOLS: Record<PersonaKey, { heading: string; can: string[]; tools: Tool[] 
       { href: "/structure", icon: "layers", t: "Offices & teams", d: "Where people work" },
       { href: "/reports", icon: "sparkle", t: "Reports", d: "Rides, savings, activity" },
       { href: "/manage/announcements", icon: "megaphone", t: "Announcements", d: "Tell everyone" },
-      { href: "/activity", icon: "clock", t: "Activity log", d: "Who did what" },
+      { href: "/activity", icon: "clock", t: "Activity", d: "Who changed what" },
     ],
   },
   HR_ADMIN: {
@@ -54,7 +83,7 @@ const TOOLS: Record<PersonaKey, { heading: string; can: string[]; tools: Tool[] 
     can: ["Watch live rides and safety alerts", "Follow up on reported issues", "See reports for your company"],
     tools: [
       { href: "/ops", icon: "route", t: "Rides", d: "Live and upcoming" },
-      { href: "/manage/issues", icon: "flag", t: "Issues", d: "Reports from riders" },
+      { href: "/manage/issues", icon: "flag", t: "Employee issues", d: "Reports from riders" },
       { href: "/reports", icon: "sparkle", t: "Reports", d: "How rides are going" },
       { href: "/structure", icon: "layers", t: "Offices & teams", d: "Where people work" },
     ],
@@ -63,7 +92,7 @@ const TOOLS: Record<PersonaKey, { heading: string; can: string[]; tools: Tool[] 
     heading: "You look after your colleagues",
     can: ["See and answer reported issues", "Follow up on safety reports", "Read feedback about RYDO"],
     tools: [
-      { href: "/manage/issues", icon: "flag", t: "Issues", d: "Reports from riders and drivers" },
+      { href: "/manage/issues", icon: "flag", t: "Employee issues", d: "Reports from riders and drivers" },
       { href: "/manage/feedback", icon: "star", t: "Feedback", d: "What people say about RYDO" },
     ],
   },

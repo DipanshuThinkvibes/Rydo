@@ -65,7 +65,7 @@ export default function SafetyPage() {
       </div>
 
       <div className="flex flex-col gap-3">
-        <h2 className="text-lg font-extrabold">If something goes wrong</h2>
+        <h2 className="text-lg font-extrabold">If Something Goes Wrong</h2>
         <ol className="grid gap-3 sm:grid-cols-3">
           {sos.map((s, i) => (
             <li key={s.t} style={{ animationDelay: `${i * 60}ms` }} className="relative flex animate-rise flex-col gap-2 rounded-[22px] bg-white p-5 shadow-soft">
@@ -81,7 +81,7 @@ export default function SafetyPage() {
       <EmergencyContacts />
 
       <div className="flex flex-col gap-3">
-        <h2 className="text-lg font-extrabold">What others can see</h2>
+        <h2 className="text-lg font-extrabold">What Others Can See</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           {privacy.map((p) => (
             <div key={p.t} className="flex items-start gap-3 rounded-[22px] bg-white p-4 shadow-soft">

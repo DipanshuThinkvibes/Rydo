@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { DEFAULT_ORG_FEATURES, ORG_FEATURE_INFO, type OfficeInput, type OnboardingForm, type OrgDetails, type OrgFeatures } from "@rydo/shared";
+import { useSearchParams } from "next/navigation";
+import { DEFAULT_ORG_FEATURES, ORG_FEATURE_INFO, ORG_KIND_LABELS, POLICY_TEMPLATES, POLICY_TEMPLATE_KEYS, type PolicyTemplate, type OfficeInput, type OnboardingForm, type OrgDetails, type OrgFeatures, type OrgKind } from "@rydo/shared";
 import { api, RequestError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { Badge, Button, Card, Input, Notice, PageHeader, Segmented, Toggle, fieldClass } from "@/components/ui";
@@ -24,6 +24,9 @@ function newPassword() {
 export default function NewClientPage() {
   const { me } = useSession();
   const [step, setStep] = useState(0);
+  // A company holds Share and Enterprise; a school or college holds only Campus.
+  const preset = useSearchParams().get("kind");
+  const [kind, setKind] = useState<OrgKind>(preset === "SCHOOL" || preset === "COLLEGE" ? preset : "COMPANY");
   const [company, setCompany] = useState({ name: "", slug: "", slugEdited: false, domains: "", timezone: "Asia/Kolkata" });
   const [contact, setContact] = useState({ name: "", email: "", phone: "" });
   const [admin, setAdmin] = useState({ name: "", email: "", password: "", sameAsContact: true });
@@ -33,6 +36,7 @@ export default function NewClientPage() {
   const teamList = () => [...new Set(teams.split(/[,\n]+/).map((t) => t.trim()).filter(Boolean))];
   const [features, setFeatures] = useState<OrgFeatures>(DEFAULT_ORG_FEATURES);
   const [limit, setLimit] = useState<string>("");
+  const [policy, setPolicy] = useState<PolicyTemplate>("STANDARD");
   const [radius, setRadius] = useState("1000");
   const [costPerKm, setCostPerKm] = useState("");
   const [error, setError] = useState<{ text: string; fields?: Record<string, string> }>();
@@ -84,12 +88,13 @@ export default function NewClientPage() {
     setError(undefined);
     try {
       const r = await api<{ id: string; welcomeSent: boolean }>("POST", "/admin/platform/clients", {
+        kind,
         company: { name: company.name.trim(), slug: company.slug, emailDomains: domains, timezone: company.timezone },
         contact: { name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone.trim() || undefined },
         admin: { name: adminFinal.name.trim(), email: adminFinal.email.trim(), password: admin.password || undefined },
         offices,
-        settings: { pickupRadiusMeters: Number(radius), ...(costPerKm ? { costPerKmEstimate: Number(costPerKm) } : {}) },
-        features,
+        settings: { ...POLICY_TEMPLATES[policy].settings, pickupRadiusMeters: Number(radius), ...(costPerKm ? { costPerKmEstimate: Number(costPerKm) } : {}) },
+        features: kind === "COMPANY" ? { ...features, campus: false } : { ...features, share: false, enterprise: false, campus: true },
         maxEmployees: limit ? Number(limit) : null,
         sendWelcome,
         departments: teamList(),
@@ -130,9 +135,9 @@ export default function NewClientPage() {
   }
 
   return (
-    <section className="flex max-w-5xl flex-col gap-5">
+    <section className="flex w-full flex-col gap-5">
       <Link href="/platform/clients" className="flex w-fit items-center gap-1.5 text-sm font-bold text-muted hover:text-ink"><Icon name="arrowLeft" size={16} /> Clients</Link>
-      <PageHeader title="Add a client" sub="Set up a company on RYDO in one go. You can change all of this later." />
+      <PageHeader title="Add a Client" sub="Set up a company on RYDO in one go. You can change all of this later." />
       {inquiryId && formOffices.length > 0 && (
         <Notice tone="ok">
           Filled from the onboarding form. Pin these offices on the map in the Offices step: {formOffices.map((o) => `${o.name} (${o.address})`).join("; ")}.
@@ -161,6 +166,11 @@ export default function NewClientPage() {
       <Card key={step} className="animate-rise">
         {step === 0 && (
           <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <span className="text-sm font-bold">Kind of client</span>
+              <Segmented label="Kind of client" value={kind} onChange={setKind} options={(Object.keys(ORG_KIND_LABELS) as OrgKind[]).map((k) => ({ value: k, label: ORG_KIND_LABELS[k] }))} />
+              <span className="text-xs text-muted">{kind === "COMPANY" ? "A company can have RYDO Share and RYDO Enterprise." : "A school or college can have RYDO Campus only. The first admin also runs transport."}</span>
+            </div>
             <Input id="c-name" label="Company name" placeholder="Acme Technologies" value={company.name} onChange={(e) => setCompany({ ...company, name: e.target.value, slug: company.slugEdited ? company.slug : slugify(e.target.value) })} />
             <Input id="c-slug" label="Short name (used in links)" placeholder="acme" value={company.slug} onChange={(e) => setCompany({ ...company, slug: slugify(e.target.value), slugEdited: true })} />
             <Input id="c-domains" label="Work email domains" placeholder="acme.com, acme.in" value={company.domains} onChange={(e) => setCompany({ ...company, domains: e.target.value })} />
@@ -170,14 +180,14 @@ export default function NewClientPage() {
                 {ZONES.map((z) => <option key={z}>{z}</option>)}
               </select>
             </label>
-            <p className="text-xs text-muted sm:col-span-2">Only people with these email domains can sign up for this company. {domains.length > 0 && <>Domains: {domains.map((d) => <Badge key={d} tone="neutral">{d}</Badge>)}</>}</p>
+            <p className="text-sm text-muted sm:col-span-2">Only people with these email domains can sign up for this company. {domains.length > 0 && <>Domains: {domains.map((d) => <Badge key={d} tone="neutral">{d}</Badge>)}</>}</p>
           </div>
         )}
 
         {step === 1 && (
           <div className="flex flex-col gap-5">
             <div>
-              <h2 className="mb-3 font-extrabold">Client contact</h2>
+              <h2 className="mb-3 font-extrabold">Client Contact</h2>
               <div className="grid gap-4 sm:grid-cols-3">
                 <Input id="ct-name" label="Name" value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} />
                 <Input id="ct-email" label="Email" type="email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} />
@@ -185,7 +195,7 @@ export default function NewClientPage() {
               </div>
             </div>
             <div className="flex flex-col gap-3">
-              <h2 className="font-extrabold">First company admin</h2>
+              <h2 className="font-extrabold">First Company Admin</h2>
               <div className="rounded-2xl bg-surface px-4 py-1">
                 <Toggle label="The contact is also the admin" checked={admin.sameAsContact} onChange={(v) => setAdmin({ ...admin, sameAsContact: v })} />
               </div>
@@ -220,7 +230,7 @@ export default function NewClientPage() {
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-lime"><Icon name="building" size={16} /></span>
                     <span className="min-w-0 flex-1">
                       <input aria-label="Office name" value={o.name} onChange={(e) => setOffices((all) => all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} className="w-full bg-transparent font-extrabold outline-none" />
-                      <span className="block truncate text-xs text-muted">{o.address}</span>
+                      <span className="block truncate text-sm text-muted">{o.address}</span>
                     </span>
                     <button type="button" onClick={() => setOffices((all) => all.map((x, j) => ({ ...x, isDefault: j === i })))} className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${o.isDefault ? "bg-lime" : "bg-white text-muted hover:text-ink"}`}>{o.isDefault ? "main office" : "make main"}</button>
                     <button type="button" aria-label={`Remove ${o.name}`} onClick={() => setOffices((all) => all.filter((_, j) => j !== i).map((x, j, arr) => ({ ...x, isDefault: x.isDefault || (arr.every((y) => !y.isDefault) && j === 0) })))} className="rounded-lg p-1.5 text-muted hover:bg-white hover:text-danger"><Icon name="x" size={16} /></button>
@@ -242,16 +252,16 @@ export default function NewClientPage() {
             <div className="flex flex-col gap-2">
               <h2 className="font-extrabold">Modules</h2>
               <div className="grid gap-3 sm:grid-cols-3">
-                {(Object.keys(ORG_FEATURE_INFO) as (keyof OrgFeatures)[]).filter((k) => ORG_FEATURE_INFO[k].module).map((k) => {
+                {(Object.keys(ORG_FEATURE_INFO) as (keyof OrgFeatures)[]).filter((k) => ORG_FEATURE_INFO[k].module && (kind === "COMPANY" ? k !== "campus" : k === "campus")).map((k) => {
                   const info = ORG_FEATURE_INFO[k];
-                  const on = features[k];
+                  const on = kind === "COMPANY" ? features[k] : true;
                   return (
-                    <button key={k} type="button" aria-pressed={on} onClick={() => setFeatures({ ...features, [k]: !on })} className={`flex flex-col items-start gap-1 rounded-2xl border-2 p-4 text-left transition-all ${on ? "border-ink bg-white shadow-soft" : "border-line bg-surface hover:border-line-strong"}`}>
+                    <button key={k} type="button" aria-pressed={on} disabled={kind !== "COMPANY"} onClick={() => setFeatures({ ...features, [k]: !on })} className={`flex flex-col items-start gap-1 rounded-2xl border-2 p-4 text-left transition-all ${on ? "border-ink bg-white shadow-soft" : "border-line bg-surface hover:border-line-strong"}`}>
                       <span className="flex w-full items-center justify-between gap-2">
                         <span className="font-extrabold">{info.label}</span>
                         <span className={`flex h-6 w-6 items-center justify-center rounded-full ${on ? "bg-lime" : "bg-white"}`}>{on && <Icon name="check" size={14} />}</span>
                       </span>
-                      <span className="text-xs text-muted">{info.hint}</span>
+                      <span className="text-sm text-muted">{info.hint}</span>
                       {info.soon && <Badge tone="neutral">coming later · recorded on plan</Badge>}
                     </button>
                   );
@@ -261,10 +271,26 @@ export default function NewClientPage() {
             <div className="flex flex-col gap-1">
               <h2 className="font-extrabold">Options</h2>
               <div className="divide-y divide-line rounded-2xl bg-surface px-4 py-1">
-                {(Object.keys(ORG_FEATURE_INFO) as (keyof OrgFeatures)[]).filter((k) => !ORG_FEATURE_INFO[k].module).map((k) => (
+                {(Object.keys(ORG_FEATURE_INFO) as (keyof OrgFeatures)[]).filter((k) => !ORG_FEATURE_INFO[k].module && kind === "COMPANY").map((k) => (
                   <Toggle key={k} label={ORG_FEATURE_INFO[k].label} hint={ORG_FEATURE_INFO[k].hint} checked={features[k]} onChange={(v) => setFeatures({ ...features, [k]: v })} />
                 ))}
               </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="policy" className="font-extrabold">Ride rules template</label>
+              <select
+                id="policy"
+                className={`${fieldClass} max-w-sm px-3`}
+                value={policy}
+                onChange={(e) => {
+                  const t = e.target.value as PolicyTemplate;
+                  setPolicy(t);
+                  setRadius(String(POLICY_TEMPLATES[t].settings.pickupRadiusMeters));
+                }}
+              >
+                {POLICY_TEMPLATE_KEYS.map((k) => <option key={k} value={k}>{POLICY_TEMPLATES[k].label}</option>)}
+              </select>
+              <span className="text-sm text-muted">{POLICY_TEMPLATES[policy].hint} Free cancel {POLICY_TEMPLATES[policy].settings.freeCancelHours} h before, free wait {POLICY_TEMPLATES[policy].settings.waitFreeMinutes} min, detour up to {POLICY_TEMPLATES[policy].settings.maxDetourMinutes} min. The org admin can fine-tune later.</span>
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
               <Input id="limit" label="Seat limit (active employees)" inputMode="numeric" placeholder="No limit" value={limit} onChange={(e) => setLimit(e.target.value.replace(/\D/g, ""))} />
@@ -292,7 +318,7 @@ export default function NewClientPage() {
               ["Modules", (["share", "enterprise", "campus"] as const).filter((k) => features[k]).map((k) => ORG_FEATURE_INFO[k].label).join(", ") || "None"],
               ["Options", (["womenOnly", "autoAcceptTeam", "costShare"] as const).map((k) => `${ORG_FEATURE_INFO[k].label}: ${features[k] ? "on" : "off"}`).join(" · ")],
               ["Seat limit", limit ? `${limit} employees` : "No limit"],
-              ["Ride rules", `Pickup within ${Number(radius) >= 1000 ? `${Number(radius) / 1000} km` : `${radius} m`}${costPerKm ? ` · ₹${costPerKm}/km` : ""}`],
+              ["Ride rules", `${POLICY_TEMPLATES[policy].label} · pickup within ${Number(radius) >= 1000 ? `${Number(radius) / 1000} km` : `${radius} m`}${costPerKm ? ` · ₹${costPerKm}/km` : ""}`],
             ].map(([k, v]) => (
               <div key={k} className="flex flex-col gap-0.5 border-b border-line pb-3">
                 <dt className="text-xs font-bold uppercase tracking-wider text-muted">{k}</dt>

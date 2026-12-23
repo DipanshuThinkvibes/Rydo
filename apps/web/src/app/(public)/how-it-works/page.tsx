@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PublicHero } from "@/components/legal";
 import Link from "next/link";
 
-export const metadata: Metadata = { title: "How it works" };
+export const metadata: Metadata = { title: "How It Works" };
 
 const rider = [
   ["Sign in with your work email", "Enter your email, get a 6-digit code. The first time, your company's HR approves your account."],
@@ -45,7 +45,7 @@ export default function HowItWorks() {
         <Steps title="As a driver" steps={driver} />
       </div>
       <div className="mt-12 rounded-[22px] bg-ink p-8 text-white">
-        <h2 className="text-xl font-extrabold">Safety built in</h2>
+        <h2 className="text-xl font-extrabold">Safety Built In</h2>
         <p className="mt-2 max-w-2xl text-[#B8C2D6]">Verified drivers, a boarding PIN, live tracking, an SOS button that alerts your company&apos;s admins at once, emergency contacts, blocking, and a way to report issues. Your phone number is never shown to other people.</p>
         <Link href="/sign-up" className="mt-5 inline-flex h-11 items-center rounded-2xl bg-lime px-5 font-extrabold text-ink">Get started</Link>
       </div>

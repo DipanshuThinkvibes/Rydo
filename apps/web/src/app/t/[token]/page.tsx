@@ -48,7 +48,7 @@ export default function SharedTripPage() {
     return (
       <main className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
         <Logo />
-        <h1 className="text-2xl font-extrabold">This trip link has ended</h1>
+        <h1 className="text-2xl font-extrabold">This Trip Link Has Ended</h1>
         <p className="text-muted">Trip links stop working shortly after the ride is over.</p>
       </main>
     );

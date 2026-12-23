@@ -14,7 +14,7 @@ import { Icon } from "@/components/icons";
 
 export default function LicensesPage() {
   return (
-    <Suspense fallback={<Skeleton className="h-64 max-w-6xl" />}>
+    <Suspense fallback={<Skeleton className="h-64 w-full" />}>
       <Licenses />
     </Suspense>
   );
@@ -59,19 +59,19 @@ function Licenses() {
     { k: "Active licences", v: summary?.active, tone: "text-success", filter: "ACTIVE" },
     { k: `Ending in ${summary?.expiringDays ?? 30} days`, v: summary?.expiringSoon, tone: "text-warning", filter: "EXPIRING" },
     { k: "Expired", v: summary?.expired, tone: "text-danger", filter: "EXPIRED" },
-    { k: "Paused", v: summary?.suspended, tone: "text-warning", filter: "SUSPENDED" },
+    { k: "On hold", v: summary?.suspended, tone: "text-warning", filter: "SUSPENDED" },
   ];
 
   return (
-    <section className="flex max-w-6xl flex-col gap-5">
-      <PageHeader title="Licences" sub="What each client can use, and until when. A product stops for a client the moment its licence ends or is paused." />
+    <section className="flex w-full flex-col gap-5">
+      <PageHeader title="Licences" sub="What each client can use, and until when. A product stops for a client the moment its licence ends or is put on hold." />
       {error && <Notice tone="error">{error}</Notice>}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {tiles.map((t) => (
           <button key={t.k} type="button" onClick={() => setState(state === t.filter ? "" : t.filter)} aria-pressed={state === t.filter} className={`rounded-[22px] bg-white p-4 text-left shadow-soft transition-shadow hover:shadow-lift ${state === t.filter ? "ring-2 ring-ink" : ""}`}>
             {summary ? <span className={`text-3xl font-extrabold tabular-nums ${t.v ? t.tone : ""}`}>{t.v ?? 0}</span> : <Skeleton className="h-9 w-12" />}
-            <span className="mt-1 block text-xs font-bold text-muted">{t.k}</span>
+            <span className="mt-1 block text-base font-extrabold text-ink/80">{t.k}</span>
           </button>
         ))}
       </div>
@@ -101,7 +101,7 @@ function Licenses() {
             <option value="ACTIVE">Active</option>
             <option value="EXPIRING">Ending soon</option>
             <option value="EXPIRED">Expired</option>
-            <option value="SUSPENDED">Paused</option>
+            <option value="SUSPENDED">On hold</option>
             <option value="SCHEDULED">Starts later</option>
             <option value="REVOKED">Revoked</option>
           </select>
@@ -109,7 +109,7 @@ function Licenses() {
       </div>
 
       {rows === null && [0, 1, 2].map((i) => <Skeleton key={i} className="h-16" />)}
-      {rows && rows.length === 0 && <EmptyState icon="badge" title="No licences here">Try another filter, or issue one below.</EmptyState>}
+      {rows && rows.length === 0 && <EmptyState icon="badge" title="No Licences Here">Try another filter, or issue one below.</EmptyState>}
       {rows && rows.length > 0 && (
         <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-[22px] bg-white shadow-soft">
           {rows.map((l) => {
@@ -120,16 +120,16 @@ function Licenses() {
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-2"><Icon name="badge" size={17} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="font-extrabold">{l.organization?.name}</span>
-                    <span className="block text-xs text-muted">{LICENSE_INFO[l.product].label}</span>
+                    <span className="block text-sm text-muted">{LICENSE_INFO[l.product].label}</span>
                   </span>
-                  <span className="text-xs text-muted">{dayLabel(l.expiresAt)}{leftLabel(l) ? ` · ${leftLabel(l)}` : ""}</span>
+                  <span className="text-sm text-muted">{dayLabel(l.expiresAt)}{leftLabel(l) ? ` · ${leftLabel(l)}` : ""}</span>
                   <Badge tone={stateTone(l.state, l.daysLeft)}>{STATE_LABEL[l.state]}</Badge>
                   <Icon name="arrowRight" size={14} className={`text-muted transition-transform ${open === key ? "rotate-90" : ""}`} />
                 </button>
                 {open === key && l.organization && (
                   <div className="flex animate-rise flex-col gap-3 bg-surface px-5 py-4">
                     {l.statusReason && <p className="text-sm text-muted">Reason: {l.statusReason}</p>}
-                    <LicenseControls orgId={l.organization.id} product={l.product} state={l.state} endsOn={l.expiresAt} onChanged={load} />
+                    <LicenseControls orgId={l.organization.id} product={l.product} state={l.state} endsOn={l.expiresAt} startsOn={l.startsAt} notes={l.notes} limits={l} onChanged={load} />
                     <Link href={`/platform/clients/${l.organization.id}`} className="text-sm font-extrabold underline">Open {l.organization.name}</Link>
                   </div>
                 )}
@@ -140,7 +140,7 @@ function Licenses() {
       )}
 
       <div className="flex flex-col gap-3 rounded-[22px] bg-white p-5 shadow-soft">
-        <h2 className="text-lg font-extrabold">Issue a licence</h2>
+        <h2 className="text-lg font-extrabold">Issue a Licence</h2>
         <p className="text-sm text-muted">Give a client a product it does not have yet, with an end date.</p>
         <div className="flex flex-wrap gap-3">
           <label className="flex min-w-[200px] flex-1 flex-col gap-1.5 text-sm font-bold">
