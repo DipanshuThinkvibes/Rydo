@@ -1,0 +1,421 @@
+%PDF-1.4
+%RYDO Enterprise
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+2 0 obj
+<< /Length 824 >>
+stream
+BT
+/F1 25 Tf
+50 730 Td
+(RYDO Enterprise) Tj
+/F1 11 Tf
+0 -25 Td
+(Feature use cases and demo guide) Tj
+0 -30 Td
+(A focused transport-control workspace for companies running employee shuttles.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(This guide explains what each Enterprise feature is for, who uses it, and the) Tj
+0 -19 Td
+(smallest practical workflow to get value from it.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Included in this release:) Tj
+0 -19 Td
+(- Fleet readiness and vehicle accountability) Tj
+0 -19 Td
+(- Fixed routes, shifts, and pickup stops) Tj
+0 -19 Td
+(- Employee seat bookings with capacity visibility) Tj
+0 -19 Td
+(- Operations overview with Enterprise licence gating) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Demo company: Northstar Services) Tj
+0 -19 Td
+(Demo admin: enterprise@northstar.test) Tj
+0 -19 Td
+(Password: Rydo@2026) Tj
+0 -19 Td
+ET
+endstream
+endobj
+3 0 obj
+<< /Type /Page /Parent 18 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 2 0 R >>
+endobj
+4 0 obj
+<< /Length 932 >>
+stream
+BT
+/F1 25 Tf
+50 730 Td
+(How Enterprise is organised) Tj
+/F1 11 Tf
+0 -25 Td
+0 -10 Td
+(Role model) Tj
+0 -19 Td
+(ORG_ADMIN: owns the company transport setup and access.) Tj
+0 -19 Td
+(OPS_ADMIN: manages daily routes, vehicles, and seat allocations.) Tj
+0 -19 Td
+(HR_ADMIN: can support employee access and operational coordination.) Tj
+0 -19 Td
+(Employee: is represented in the booking workflow as a traveller.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Operating principle) Tj
+0 -19 Td
+(Enterprise keeps the daily workflow narrow: know which vehicles are ready,) Tj
+0 -19 Td
+(know where each shuttle stops, and know who has a seat today.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Licence behaviour) Tj
+0 -19 Td
+(The Enterprise screen appears only for a company with an active Enterprise) Tj
+0 -19 Td
+(licence and an allowed admin role. The API enforces the same rule, so a user) Tj
+0 -19 Td
+(cannot bypass the UI by calling the endpoints directly.) Tj
+0 -19 Td
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 18 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 4 0 R >>
+endobj
+6 0 obj
+<< /Length 912 >>
+stream
+BT
+/F1 25 Tf
+50 730 Td
+(Feature 1 - Fleet readiness) Tj
+/F1 11 Tf
+0 -25 Td
+0 -10 Td
+(Purpose) Tj
+0 -19 Td
+(Give an operations lead one reliable list of vehicles that can run today.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Actors) Tj
+0 -19 Td
+(Operations admin, organisation admin, fleet vendor or driver coordinator.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Use case) Tj
+0 -19 Td
+(1. Open Enterprise transport control and choose Fleet.) Tj
+0 -19 Td
+(2. Review each vehicle name, plate, type, seat capacity, vendor, and driver.) Tj
+0 -19 Td
+(3. Mark a vehicle READY, MAINTENANCE, or INACTIVE through the API workflow.) Tj
+0 -19 Td
+(4. Assign a ready vehicle to a route when the service is planned.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Success criteria) Tj
+0 -19 Td
+(The dashboard shows the ready count, highlights maintenance vehicles, and) Tj
+0 -19 Td
+(prevents an operations lead from treating an unavailable vehicle as active.) Tj
+0 -19 Td
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 18 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 6 0 R >>
+endobj
+8 0 obj
+<< /Length 1000 >>
+stream
+BT
+/F1 25 Tf
+50 730 Td
+(Feature 2 - Routes and stops) Tj
+/F1 11 Tf
+0 -25 Td
+0 -10 Td
+(Purpose) Tj
+0 -19 Td
+(Turn a commuting plan into a route employees and operators can recognise.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Use case) Tj
+0 -19 Td
+(1. Create a named route such as Noida Sector 62 to HQ.) Tj
+0 -19 Td
+(2. Choose the shift: morning, evening, or flexible.) Tj
+0 -19 Td
+(3. Set origin, destination, operating times, and seat capacity.) Tj
+0 -19 Td
+(4. Assign a ready vehicle when one is available.) Tj
+0 -19 Td
+(5. Add stops in sequence with pickup times.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Why it is useful) Tj
+0 -19 Td
+(The sequence gives the driver and employees a shared source of truth. The) Tj
+0 -19 Td
+(capacity on the route also becomes the limit used by the booking workflow.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Success criteria) Tj
+0 -19 Td
+(An operator can answer: which shuttle, which stops, what time, and how many) Tj
+0 -19 Td
+(seats remain, without maintaining a separate spreadsheet.) Tj
+0 -19 Td
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 18 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 8 0 R >>
+endobj
+10 0 obj
+<< /Length 1030 >>
+stream
+BT
+/F1 25 Tf
+50 730 Td
+(Feature 3 - Employee seat bookings) Tj
+/F1 11 Tf
+0 -25 Td
+0 -10 Td
+(Purpose) Tj
+0 -19 Td
+(Reserve and confirm employee seats while keeping route capacity visible.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Use case) Tj
+0 -19 Td
+(1. Open Bookings and choose the travel date.) Tj
+0 -19 Td
+(2. Select the employee membership and route.) Tj
+0 -19 Td
+(3. Confirm the seat allocation.) Tj
+0 -19 Td
+(4. Review the booking status and route capacity from the same screen.) Tj
+0 -19 Td
+(5. Cancel a booking when the employee no longer needs the seat.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Useful boundary) Tj
+0 -19 Td
+(This is for managed employee transport allocations. It avoids adding unrelated) Tj
+0 -19 Td
+(features such as payroll, expense claims, or a general CRM to the transport) Tj
+0 -19 Td
+(control surface.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Success criteria) Tj
+0 -19 Td
+(The operations team knows who is travelling, on which route, and whether the) Tj
+0 -19 Td
+(shuttle is approaching capacity for the service date.) Tj
+0 -19 Td
+ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 18 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 10 0 R >>
+endobj
+12 0 obj
+<< /Length 963 >>
+stream
+BT
+/F1 25 Tf
+50 730 Td
+(Feature 4 - Operations overview) Tj
+/F1 11 Tf
+0 -25 Td
+0 -10 Td
+(Purpose) Tj
+0 -19 Td
+(Show the few numbers that matter before the day starts.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(The overview includes) Tj
+0 -19 Td
+(- Active routes) Tj
+0 -19 Td
+(- Seats booked today) Tj
+0 -19 Td
+(- Daily seat capacity) Tj
+0 -19 Td
+(- Active employees) Tj
+0 -19 Td
+(- Vehicles ready versus total) Tj
+0 -19 Td
+(- Maintenance items needing attention) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Daily use case) Tj
+0 -19 Td
+(An operations lead signs in, checks the ready ratio, reviews maintenance) Tj
+0 -19 Td
+(warnings, then scans route utilisation. If capacity is tight, they can move) Tj
+0 -19 Td
+(the decision to Routes or Bookings without leaving the workspace.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Success criteria) Tj
+0 -19 Td
+(The first screen supports a decision in under a minute and does not bury it) Tj
+0 -19 Td
+(under charts or low-value configuration options.) Tj
+0 -19 Td
+ET
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 18 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 12 0 R >>
+endobj
+14 0 obj
+<< /Length 851 >>
+stream
+BT
+/F1 25 Tf
+50 730 Td
+(Demo access and first walkthrough) Tj
+/F1 11 Tf
+0 -25 Td
+0 -10 Td
+(1. Start the RYDO web app and open the sign-in page.) Tj
+0 -19 Td
+(2. Use email: enterprise@northstar.test) Tj
+0 -19 Td
+(3. Use password: Rydo@2026) Tj
+0 -19 Td
+(4. Choose Northstar Services if the company selector appears.) Tj
+0 -19 Td
+(5. Open Transport control from the Enterprise navigation group.) Tj
+0 -19 Td
+(6. Review Overview, then open Routes & stops, Fleet, and Bookings.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Seeded demo data) Tj
+0 -19 Td
+(Northstar Services has two vehicles, one ready route with three stops, and) Tj
+0 -19 Td
+(two confirmed bookings for the current service date.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Important) Tj
+0 -19 Td
+(Change the demo password before using this account outside a local demo or) Tj
+0 -19 Td
+(test environment.) Tj
+0 -19 Td
+ET
+endstream
+endobj
+15 0 obj
+<< /Type /Page /Parent 18 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 14 0 R >>
+endobj
+16 0 obj
+<< /Length 981 >>
+stream
+BT
+/F1 25 Tf
+50 730 Td
+(API quick reference) Tj
+/F1 11 Tf
+0 -25 Td
+0 -10 Td
+(All endpoints require an authenticated session, an X-Org-Id company header,) Tj
+0 -19 Td
+(an allowed admin role, and an active Enterprise licence.) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(GET  /api/v1/admin/enterprise/overview) Tj
+0 -19 Td
+(GET  /api/v1/admin/enterprise/routes) Tj
+0 -19 Td
+(POST /api/v1/admin/enterprise/routes) Tj
+0 -19 Td
+(POST /api/v1/admin/enterprise/routes/:id/stops) Tj
+0 -19 Td
+(GET  /api/v1/admin/enterprise/fleet) Tj
+0 -19 Td
+(POST /api/v1/admin/enterprise/fleet) Tj
+0 -19 Td
+(PATCH /api/v1/admin/enterprise/fleet/:id) Tj
+0 -19 Td
+(GET  /api/v1/admin/enterprise/bookings) Tj
+0 -19 Td
+(POST /api/v1/admin/enterprise/bookings) Tj
+0 -19 Td
+(PATCH /api/v1/admin/enterprise/bookings/:id/cancel) Tj
+0 -19 Td
+() Tj
+0 -19 Td
+(Data is scoped to the selected company. The backend filters every query by) Tj
+0 -19 Td
+(organisation, role, and licence before returning or changing data.) Tj
+0 -19 Td
+ET
+endstream
+endobj
+17 0 obj
+<< /Type /Page /Parent 18 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 16 0 R >>
+endobj
+18 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R 9 0 R 11 0 R 13 0 R 15 0 R 17 0 R] /Count 8 >>
+endobj
+19 0 obj
+<< /Type /Catalog /Pages 18 0 R >>
+endobj
+xref
+0 20
+0000000000 65535 f 
+0000000026 00000 n 
+0000000096 00000 n 
+0000000971 00000 n 
+0000001098 00000 n 
+0000002081 00000 n 
+0000002208 00000 n 
+0000003171 00000 n 
+0000003298 00000 n 
+0000004350 00000 n 
+0000004477 00000 n 
+0000005560 00000 n 
+0000005689 00000 n 
+0000006704 00000 n 
+0000006833 00000 n 
+0000007736 00000 n 
+0000007865 00000 n 
+0000008898 00000 n 
+0000009027 00000 n 
+0000009131 00000 n 
+trailer
+<< /Size 20 /Root 19 0 R >>
+startxref
+9182
+%%EOF

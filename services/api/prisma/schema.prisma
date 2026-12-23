@@ -282,6 +282,9 @@ model Organization {
   campusDutyChanges CampusDutyChange[]
   companyIssues CompanyIssue[]
   invoices      Invoice[]
+  enterpriseVehicles EnterpriseVehicle[]
+  enterpriseRoutes EnterpriseRoute[]
+  enterpriseBookings EnterpriseBooking[]
 
   @@map("organizations")
 }
@@ -290,6 +293,102 @@ enum LicenseProduct {
   SHARE // RYDO Share: carpool between colleagues
   ENTERPRISE // RYDO Enterprise: company cabs and shuttles
   CAMPUS // RYDO Campus: school and college buses
+}
+
+enum EnterpriseVehicleStatus {
+  READY
+  MAINTENANCE
+  INACTIVE
+}
+
+enum EnterpriseShift {
+  MORNING
+  EVENING
+  FLEX
+}
+
+enum EnterpriseBookingStatus {
+  REQUESTED
+  CONFIRMED
+  CANCELLED
+}
+
+model EnterpriseVehicle {
+  id             String                  @id @default(uuid()) @db.Uuid
+  organizationId String                  @map("organization_id") @db.Uuid
+  name           String
+  plateNumber    String                  @map("plate_number")
+  type           String
+  capacity       Int
+  vendor         String?
+  driverName     String?                 @map("driver_name")
+  driverPhone    String?                 @map("driver_phone")
+  status         EnterpriseVehicleStatus @default(READY)
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime                @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  routes       EnterpriseRoute[]
+
+  @@unique([organizationId, plateNumber])
+  @@index([organizationId, status])
+  @@map("enterprise_vehicles")
+}
+
+model EnterpriseRoute {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  vehicleId      String?          @map("vehicle_id") @db.Uuid
+  name           String
+  shift          EnterpriseShift
+  origin         String
+  destination    String
+  startTime      String           @map("start_time")
+  endTime        String           @map("end_time")
+  capacity       Int
+  active         Boolean          @default(true)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization       @relation(fields: [organizationId], references: [id])
+  vehicle      EnterpriseVehicle? @relation(fields: [vehicleId], references: [id])
+  stops        EnterpriseRouteStop[]
+  bookings     EnterpriseBooking[]
+
+  @@index([organizationId, active])
+  @@map("enterprise_routes")
+}
+
+model EnterpriseRouteStop {
+  id         String          @id @default(uuid()) @db.Uuid
+  routeId    String          @map("route_id") @db.Uuid
+  name       String
+  sequence   Int
+  pickupTime String          @map("pickup_time")
+
+  route EnterpriseRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+
+  @@unique([routeId, sequence])
+  @@map("enterprise_route_stops")
+}
+
+model EnterpriseBooking {
+  id             String                  @id @default(uuid()) @db.Uuid
+  organizationId String                  @map("organization_id") @db.Uuid
+  membershipId   String                  @map("membership_id") @db.Uuid
+  routeId        String                  @map("route_id") @db.Uuid
+  travelDate     DateTime                @map("travel_date") @db.Date
+  status         EnterpriseBookingStatus @default(REQUESTED)
+  notes          String?
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz
+
+  organization Organization     @relation(fields: [organizationId], references: [id])
+  membership   Membership       @relation(fields: [membershipId], references: [id])
+  route        EnterpriseRoute  @relation(fields: [routeId], references: [id])
+
+  @@unique([membershipId, routeId, travelDate])
+  @@index([organizationId, travelDate, status])
+  @@map("enterprise_bookings")
 }
 
 enum LicenseStatus {
@@ -485,6 +584,7 @@ model Membership {
   roles        MembershipRole[]
   driver       DriverProfile?
   savedPlaces  SavedPlace[]
+  enterpriseBookings EnterpriseBooking[]
 
   @@unique([organizationId, userId])
   @@index([organizationId, status])

@@ -116,7 +116,8 @@ async function main() {
   }
 
   const campus = await seedCampus(prisma, withPassword);
-  console.log(`Seeded: super admin ${superEmail}, company "Acme Tech" (acme.test) with ${people.length} people. RYDO Campus: ${campus}. Admin web password: ${devPassword}`);
+  const enterprise = await seedEnterprise(prisma, withPassword);
+  console.log(`Seeded: super admin ${superEmail}, company "Acme Tech" (acme.test) with ${people.length} people. RYDO Campus: ${campus}. Enterprise: ${enterprise}. Admin web password: ${devPassword}`);
 }
 
 // ───────────── RYDO Campus demo school ─────────────
@@ -234,6 +235,39 @@ async function seedCampus(prisma: PrismaClient, withPassword: (email: string) =>
   });
 
   return 'Greenfield Public School (greenfield.test): sign in as transport@greenfield.test, principal@ or office@';
+}
+
+// RYDO Enterprise demo company: fixed employee shuttles, fleet readiness and seat bookings.
+async function seedEnterprise(prisma: PrismaClient, withPassword: (email: string) => Promise<unknown>) {
+  const org = await prisma.organization.upsert({
+    where: { slug: 'northstar' },
+    update: { features: { share: false, enterprise: true, campus: false } },
+    create: { name: 'Northstar Services', slug: 'northstar', emailDomains: ['northstar.test'], status: 'ACTIVE', features: { share: false, enterprise: true, campus: false }, contactName: 'Nisha Kapoor', contactEmail: 'enterprise@northstar.test' },
+  });
+  await prisma.license.upsert({
+    where: { organizationId_product: { organizationId: org.id, product: 'ENTERPRISE' } },
+    update: { status: 'ACTIVE', expiresAt: new Date(Date.now() + 365 * DAY) },
+    create: { organizationId: org.id, product: 'ENTERPRISE', status: 'ACTIVE', notes: 'Demo Enterprise licence', expiresAt: new Date(Date.now() + 365 * DAY) },
+  });
+  const admin = await prisma.user.upsert({ where: { email: 'enterprise@northstar.test' }, update: { name: 'Nisha Kapoor' }, create: { email: 'enterprise@northstar.test', name: 'Nisha Kapoor' } });
+  await withPassword(admin.email);
+  const adminMembership = await prisma.membership.upsert({ where: { organizationId_userId: { organizationId: org.id, userId: admin.id } }, update: { status: 'ACTIVE' }, create: { organizationId: org.id, userId: admin.id, status: 'ACTIVE', joinedVia: 'ADDED_BY_ADMIN' } });
+  for (const role of ['ORG_ADMIN', 'OPS_ADMIN'] as const) await prisma.membershipRole.upsert({ where: { membershipId_role: { membershipId: adminMembership.id, role } }, update: {}, create: { membershipId: adminMembership.id, role } });
+  if (await prisma.enterpriseRoute.count({ where: { organizationId: org.id } })) return 'Northstar Services already there';
+
+  const employees = [] as { membershipId: string; name: string }[];
+  for (const [email, name] of [['aarav@northstar.test', 'Aarav Mehta'], ['sana@northstar.test', 'Sana Khan'], ['vikas@northstar.test', 'Vikas Rao']] as const) {
+    const user = await prisma.user.upsert({ where: { email }, update: { name }, create: { email, name } });
+    await withPassword(email);
+    const membership = await prisma.membership.create({ data: { organizationId: org.id, userId: user.id, status: 'ACTIVE', joinedVia: 'ADDED_BY_ADMIN', roles: { create: [{ role: 'RIDER' }] } } });
+    employees.push({ membershipId: membership.id, name });
+  }
+  const van = await prisma.enterpriseVehicle.create({ data: { organizationId: org.id, name: 'Northstar Shuttle 01', plateNumber: 'DL 01 NS 2401', type: '12-seater shuttle', capacity: 12, vendor: 'Northstar Mobility', driverName: 'Rakesh Yadav', driverPhone: '9876501201', status: 'READY' } });
+  await prisma.enterpriseVehicle.create({ data: { organizationId: org.id, name: 'Northstar Shuttle 02', plateNumber: 'DL 01 NS 2402', type: '18-seater shuttle', capacity: 18, vendor: 'Northstar Mobility', driverName: 'Farhan Ali', driverPhone: '9876501202', status: 'MAINTENANCE' } });
+  const route = await prisma.enterpriseRoute.create({ data: { organizationId: org.id, vehicleId: van.id, name: 'Noida Sector 62 to HQ', shift: 'MORNING', origin: 'Noida Sector 62', destination: 'Northstar HQ, Gurugram', startTime: '07:30', endTime: '08:35', capacity: 12, stops: { create: [{ name: 'Sector 62 Metro', sequence: 1, pickupTime: '07:30' }, { name: 'Botanical Garden', sequence: 2, pickupTime: '07:48' }, { name: 'IFFCO Chowk', sequence: 3, pickupTime: '08:18' }] } } });
+  const travelDate = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+  for (const employee of employees.slice(0, 2)) await prisma.enterpriseBooking.create({ data: { organizationId: org.id, membershipId: employee.membershipId, routeId: route.id, travelDate, status: 'CONFIRMED' } });
+  return 'Northstar Services seeded';
 }
 
 main().finally(() => prisma.$disconnect());

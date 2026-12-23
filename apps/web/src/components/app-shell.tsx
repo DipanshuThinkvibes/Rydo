@@ -13,7 +13,7 @@ import { NotificationsBell } from "@/components/notifications-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { PhotoGate } from "@/components/photo-gate";
 
-type NavItem = { href: string; label: string; icon: IconName; /** For employee accounts (riders and drivers) only: admin accounts do not see it. */ employee?: boolean; /** Also for the RYDO Support team (safety work), not only the Super Admin. */ staff?: boolean; member?: boolean; orgOnly?: boolean; platformOnly?: boolean; exact?: boolean; roles?: OrgRoleName[]; /** RYDO Support staff only (not the Super Admin). */ supportOnly?: boolean; /** The RYDO Super Admin only. */ ownerOnly?: boolean; /** Hidden for the RYDO Super Admin. */ notOwner?: boolean; /** A small menu that opens under this item. */ children?: { href: string; label: string; icon: IconName; notOwner?: boolean; employeeOnly?: boolean }[]; /** RYDO Campus screens: schools and colleges with a valid Campus licence. */ campus?: boolean };
+type NavItem = { href: string; label: string; icon: IconName; /** For employee accounts (riders and drivers) only: admin accounts do not see it. */ employee?: boolean; /** Also for the RYDO Support team (safety work), not only the Super Admin. */ staff?: boolean; member?: boolean; orgOnly?: boolean; platformOnly?: boolean; exact?: boolean; roles?: OrgRoleName[]; /** RYDO Support staff only (not the Super Admin). */ supportOnly?: boolean; /** The RYDO Super Admin only. */ ownerOnly?: boolean; /** Hidden for the RYDO Super Admin. */ notOwner?: boolean; /** A small menu that opens under this item. */ children?: { href: string; label: string; icon: IconName; notOwner?: boolean; employeeOnly?: boolean }[]; /** RYDO Campus screens: schools and colleges with a valid Campus licence. */ campus?: boolean; enterprise?: boolean };
 /** In a school or college only the Campus screens and the account pages show; the carpool screens are for companies. */
 const INSTITUTE_PATHS = ["/account", "/settings", "/notifications"];
 const groups: { title?: string; items: NavItem[] }[] = [
@@ -65,6 +65,12 @@ const groups: { title?: string; items: NavItem[] }[] = [
       { href: "/campus/students", label: "Students", icon: "users", campus: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE"] },
       { href: "/campus/parents", label: "Parent access", icon: "user", campus: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE"] },
       { href: "/campus/settings", label: "Rules & holidays", icon: "settings", campus: true, roles: ["ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE"] },
+    ],
+  },
+  {
+    title: "Enterprise",
+    items: [
+      { href: "/enterprise", label: "Transport control", icon: "route", enterprise: true, exact: true, roles: ["ORG_ADMIN", "OPS_ADMIN", "HR_ADMIN"] },
     ],
   },
   {
@@ -157,7 +163,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     (!!org.organization.kind && org.organization.kind !== "COMPANY") ||
     (features.campus && can("ORG_ADMIN", "TRANSPORT_INCHARGE", "PRINCIPAL", "FRONT_OFFICE", "ACCOUNTS"))
   );
-  const visible = (n: NavItem) => (n.campus ? !!org && !support && features.campus && !!n.roles && can(...n.roles) : institute && !INSTITUTE_PATHS.includes(n.href) ? false : n.ownerOnly ? owner : n.notOwner && owner ? false : n.supportOnly ? me.user.platformRole === "SUPPORT" : n.employee && isAdmin ? false : n.staff && me.user.platformRole ? true : n.platformOnly ? me.user.isPlatformAdmin : n.member && n.roles ? !!org && !support && features.share && can(...n.roles) : n.orgOnly ? !!org && !support : n.member ? !!org && !support && features.share : n.roles ? can(...n.roles) : true);
+  const visible = (n: NavItem) => (n.campus ? !!org && !support && features.campus && !!n.roles && can(...n.roles) : n.enterprise ? !!org && !support && features.enterprise && !!n.roles && can(...n.roles) : institute && !INSTITUTE_PATHS.includes(n.href) ? false : n.ownerOnly ? owner : n.notOwner && owner ? false : n.supportOnly ? me.user.platformRole === "SUPPORT" : n.employee && isAdmin ? false : n.staff && me.user.platformRole ? true : n.platformOnly ? me.user.isPlatformAdmin : n.member && n.roles ? !!org && !support && features.share && can(...n.roles) : n.orgOnly ? !!org && !support : n.member ? !!org && !support && features.share : n.roles ? can(...n.roles) : true);
   const accountGroup = groups[groups.length - 1].items.find((n) => n.children);
   const roleName = isAdmin ? null : can("DRIVER") ? "Driving" : org ? "My rides" : null;
   const accountItems = (accountGroup?.children ?? [])

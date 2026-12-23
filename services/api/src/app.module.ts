@@ -21,6 +21,7 @@ import { InquiriesModule } from './inquiries/inquiries.module';
 import { RegistrationModule } from './registration/registration.module';
 import { CalendarModule } from './calendar/calendar.module';
 import { CampusModule } from './campus/campus.module';
+import { EnterpriseModule } from './enterprise/enterprise.module';
 import { HealthController } from './health/health.controller';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 
@@ -43,6 +44,7 @@ import { ApiExceptionFilter } from './common/api-exception.filter';
     RegistrationModule,
     CalendarModule,
     CampusModule,
+    EnterpriseModule,
     JobsModule,
   ],
   controllers: [HealthController],
