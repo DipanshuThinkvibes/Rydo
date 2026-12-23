@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const schema = z.object({
+const base = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(4000),
   DATABASE_URL: z.string().url(),
@@ -12,7 +12,11 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   MAIL_FROM: z.string().default('RYDO <no-reply@rydo.local>'),
+  /** Optional SMS provider webhook. The API continues to work without it in local development. */
+  SMS_WEBHOOK_URL: z.string().url().optional(),
   S3_ENDPOINT: z.string().optional(),
+  /** Address put in signed file links when it differs from S3_ENDPOINT, e.g. the PC's Wi-Fi address so a phone can open photos in development. */
+  S3_PUBLIC_ENDPOINT: z.string().optional(),
   S3_REGION: z.string().default('ap-south-1'),
   S3_ACCESS_KEY: z.string().default(''),
   S3_SECRET_KEY: z.string().default(''),
@@ -28,6 +32,11 @@ const schema = z.object({
   FCM_PROJECT_ID: z.string().optional(),
   FCM_CLIENT_EMAIL: z.string().optional(),
   FCM_PRIVATE_KEY: z.string().optional(),
+  /**
+   * Checks of driving licences and vehicles against government records. "off" (default): HR checks photos by eye.
+   * "demo": made-up answers for demos and local testing, refused in production. A real provider is added as an adapter.
+   */
+  DOC_CHECK_PROVIDER: z.enum(['off', 'demo']).default('off'),
   /** Background jobs (pg-boss). Off in tests, which call the job code directly. */
   JOBS_ENABLED: z.enum(['true', 'false']).default('true'),
   /** Set when running more than one API server: live updates then pass between servers through Redis. */
@@ -39,6 +48,7 @@ const schema = z.object({
   /** Max JSON body. Small on purpose: no RYDO request needs more. */
   BODY_LIMIT: z.string().default('100kb'),
 });
+const schema = base.refine((e) => !(e.NODE_ENV === 'production' && e.DOC_CHECK_PROVIDER === 'demo'), { message: 'The demo document check gives made-up answers; it cannot run in production', path: ['DOC_CHECK_PROVIDER'] });
 
 export type Env = z.infer<typeof schema>;
 let cached: Env | undefined;

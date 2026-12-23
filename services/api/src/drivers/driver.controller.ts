@@ -24,7 +24,8 @@ import { Auth, Org, type AuthContext, type OrgContext } from '../common/request-
 import { OrgScoped, RequireFeature } from '../tenancy/decorators';
 import { STORAGE_ADAPTER, StorageAdapter } from '../adapters/storage.adapter';
 import { randomToken } from '../auth/crypto';
-import { DOC_MAX_BYTES, DOC_TYPES, documentView, latestDocuments } from './documents';
+import { DOC_MAX_BYTES, DOC_TYPES, documentView, driverChecklist, latestDocuments } from './documents';
+import { DocumentCheckService } from './document-check.service';
 import { DriverApplicationService } from './driver-application.service';
 
 /** Papers and photos that belong to one vehicle (the licence belongs to the driver). */
@@ -48,6 +49,7 @@ export class DriverController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly application: DriverApplicationService,
+    private readonly recordChecks: DocumentCheckService,
     @Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter,
   ) {}
 
@@ -90,6 +92,9 @@ export class DriverController {
       verifiedAt: p.verifiedAt,
       details: { dateOfBirth: p.dateOfBirth?.toISOString().slice(0, 10) ?? null, licenseClass: p.licenseClass, drivingSince: p.drivingSince },
       readiness: { ...readiness, stepsDone, stepsTotal: 7, canApply: stepsDone === 7 },
+      guidelinesAcceptedAt: p.guidelinesAcceptedAt,
+      /** The same seven steps with review state (with HR, needs attention) for the app's checklist. */
+      checklist: driverChecklist(p, readiness.photo),
       vehicles: p.vehicles.map(({ driverProfileId: _d, organizationId: _o, ...v }) => v),
       documents: docs.map(documentView),
     };
@@ -128,8 +133,9 @@ export class DriverController {
   }
 
   @Patch('profile')
-  async update(@Org() org: OrgContext, @Body(new ZodPipe(driverProfileSchema)) body: DriverProfileInput) {
+  async update(@Auth() auth: AuthContext, @Org() org: OrgContext, @Body(new ZodPipe(driverProfileSchema)) body: DriverProfileInput) {
     const p = await this.mustHaveProfile(org);
+    await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'DRIVER_PROFILE_UPDATED', entityType: 'driver_profile', entityId: p.id, before: body.preferences ? { preferences: p.preferences } : undefined, after: body });
     await this.prisma.driverProfile.update({
       where: { id: p.id },
       data: {
@@ -163,7 +169,7 @@ export class DriverController {
   }
 
   @Patch('vehicles/:id')
-  async updateVehicle(@Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(vehicleSchema)) v: VehicleInput) {
+  async updateVehicle(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(vehicleSchema)) v: VehicleInput) {
     const p = await this.mustHaveProfile(org);
     const old = p.vehicles.find((x) => x.id === id);
     if (!old) throw new AppError('NOT_FOUND', 'Vehicle not found.', 404);
@@ -174,6 +180,7 @@ export class DriverController {
       await tx.vehicle.update({ where: { id }, data: { ...v, ...(changedIdentity ? { checkStatus: 'PENDING', checkedAt: null, checkResults: Prisma.DbNull } : {}) } });
       if (changedIdentity && p.status !== 'VERIFIED' && p.applicationStatus === 'WITH_HR') await tx.driverProfile.update({ where: { id: p.id }, data: { applicationStatus: 'DRAFT', submittedAt: null } });
     });
+    await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'VEHICLE_UPDATED', entityType: 'vehicle', entityId: id, before: { make: old.make, model: old.model, color: old.color, plateNumber: old.plateNumber, seatCapacity: old.seatCapacity, isDefault: old.isDefault }, after: { make: v.make, model: v.model, color: v.color, plateNumber: v.plateNumber, seatCapacity: v.seatCapacity, isDefault: v.isDefault } });
     return { data: await this.fresh(org) };
   }
 
@@ -262,8 +269,10 @@ export class DriverController {
       await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'DOCUMENT_UPLOADED', entityType: 'document', entityId: d.id, after: { kind: meta.kind, number: meta.number, expiresAt: meta.expiresAt, bothSides: !!backKey } }, tx);
       return d;
     });
+    // Licence, RC and insurance are looked up in government records (skipped for photos; "unavailable" when switched off).
+    const checked = isPaper ? await this.recordChecks.checkAndStore(doc.id) : null;
     // Papers changed after applying: check the vehicle again straight away.
     await this.application.recheckIfSubmitted(p.id, vehicleId);
-    return { data: documentView(doc) };
+    return { data: documentView(checked ?? doc) };
   }
 }

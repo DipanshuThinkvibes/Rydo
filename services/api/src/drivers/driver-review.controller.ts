@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { driverListQuerySchema, requestReuploadSchema, type RequestReupload } from '@rydo/shared';
+import { DOCUMENT_LABEL, driverListQuerySchema, requestReuploadSchema, verifyDriverSchema, type RequestReupload, type VerifyDriver } from '@rydo/shared';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -10,12 +10,13 @@ import { OrgScoped } from '../tenancy/decorators';
 import { MESSAGE_ADAPTER, MessageAdapter } from '../adapters/message.adapter';
 import { STORAGE_ADAPTER, StorageAdapter } from '../adapters/storage.adapter';
 import { ageOn } from '@rydo/shared';
-import { documentView, expiryFlags, latestDocuments } from './documents';
+import { documentView, driverChecklist, expiryFlags, latestDocuments } from './documents';
+import { DocumentCheckService } from './document-check.service';
 
 const LABEL: Record<string, string> = { DRIVING_LICENSE: 'license', VEHICLE_RC: 'RC', INSURANCE: 'insurance', VEHICLE_PHOTO_FRONT: 'front photo', VEHICLE_PHOTO_SIDE: 'side photo', VEHICLE_PHOTO_INSIDE: 'inside photo' };
 
 const include = {
-  membership: { include: { user: { select: { name: true, email: true } }, department: { select: { name: true } } } },
+  membership: { include: { user: { select: { name: true, email: true, photoKey: true } }, department: { select: { name: true } } } },
   vehicles: { where: { active: true } },
   documents: true,
 } as const;
@@ -29,6 +30,7 @@ export class DriverReviewController {
     private readonly audit: AuditService,
     @Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter,
     @Inject(MESSAGE_ADAPTER) private readonly messages: MessageAdapter,
+    private readonly recordChecks: DocumentCheckService,
   ) {}
 
   private async driverInMyCompany(org: OrgContext, id: string) {
@@ -69,7 +71,10 @@ export class DriverReviewController {
         verifiedAt: p.verifiedAt,
         needsReview,
         hasExpiryWarning: documents.some((d) => d.expiringSoon || d.expired),
-        vehicles: p.vehicles.map((v) => ({ id: v.id, type: v.type, make: v.make, model: v.model, color: v.color, plateNumber: v.plateNumber, seatCapacity: v.seatCapacity, hasAc: v.hasAc, isDefault: v.isDefault, manufactureYear: v.manufactureYear, fuelType: v.fuelType, checkStatus: v.checkStatus, checkedAt: v.checkedAt, checks: v.checkResults ?? [] })),
+        hasPhoto: !!p.membership.user.photoKey,
+        guidelinesAcceptedAt: p.guidelinesAcceptedAt,
+        checklist: driverChecklist(p, !!p.membership.user.photoKey),
+        vehicles: p.vehicles.map((v) => ({ id: v.id, type: v.type, carType: v.carType, make: v.make, model: v.model, color: v.color, plateNumber: v.plateNumber, seatCapacity: v.seatCapacity, hasAc: v.hasAc, isDefault: v.isDefault, manufactureYear: v.manufactureYear, fuelType: v.fuelType, checkStatus: v.checkStatus, checkedAt: v.checkedAt, checks: v.checkResults ?? [] })),
         documents,
       };
     });
@@ -89,10 +94,26 @@ export class DriverReviewController {
     return { data: { url, expiresInSeconds: 120 } };
   }
 
-  /** Approves the latest documents and lets the person publish rides. */
+  /** Runs the government records check again (for example after the provider was down). */
+  @Post('documents/:id/check')
+  @HttpCode(200)
+  async recheck(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string) {
+    const doc = await this.prisma.document.findFirst({ where: { id, organizationId: org.organizationId } });
+    if (!doc) throw new AppError('NOT_FOUND', 'Document not found.', 404);
+    const checked = await this.recordChecks.checkAndStore(id);
+    if (!checked) throw new AppError('VALIDATION_ERROR', 'Photos are checked by eye; there is no record to look up.', 400);
+    await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'DOCUMENT_CHECKED', entityType: 'document', entityId: id, after: { status: checked.checkStatus } });
+    return { data: documentView(checked) };
+  }
+
+  /**
+   * HR approves the request: the latest documents are approved, the vehicle counts as verified (HR has looked at it, so
+   * the automatic vehicle check is advice, not a gate) and the person can publish rides. A government records check that FAILED needs
+   * ignoreFailedChecks: true (HR has looked at the photos); that choice is in the audit log.
+   */
   @Post('drivers/:id/verify')
   @HttpCode(200)
-  async verify(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string) {
+  async verify(@Auth() auth: AuthContext, @Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(verifyDriverSchema)) body: VerifyDriver) {
     const p = await this.driverInMyCompany(org, id);
     const docs = latestDocuments(p.documents);
     const license = docs.find((d) => d.kind === 'DRIVING_LICENSE');
@@ -104,19 +125,23 @@ export class DriverReviewController {
     if (!vehicle) problems.push('no vehicle added');
     else if (!rc) problems.push('vehicle RC missing');
     if (vehicle && !insurance) problems.push('insurance missing');
-    if (vehicle && vehicle.checkStatus !== 'VERIFIED') problems.push('the vehicle has not passed the vehicle check');
     for (const d of [license, rc, insurance]) {
       if (!d) continue;
       if (d.status === 'REJECTED') problems.push(`${LABEL[d.kind]} waiting for re-upload`);
       if (expiryFlags(d.expiresAt).expired) problems.push(`${LABEL[d.kind]} has expired`);
     }
     if (problems.length) throw new AppError('CONFLICT', `Can't verify yet: ${problems.join(', ')}.`, 409);
+    const failedChecks = [license, rc, insurance].filter((d): d is NonNullable<typeof d> => !!d && d.checkStatus === 'FAILED');
+    if (failedChecks.length && !body.ignoreFailedChecks) {
+      throw new AppError('CHECK_FAILED', `Government records did not match for: ${failedChecks.map((d) => DOCUMENT_LABEL[d.kind].toLowerCase()).join(', ')}. Look at the photos and verify anyway only if you are sure.`, 409);
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.document.updateMany({ where: { id: { in: docs.filter((d) => d.status === 'PENDING').map((d) => d.id) } }, data: { status: 'APPROVED', reviewedById: org.membershipId, reviewedAt: new Date(), rejectReason: null } });
       await tx.driverProfile.update({ where: { id }, data: { status: 'VERIFIED', verifiedById: org.membershipId, verifiedAt: new Date() } });
+      if (vehicle && vehicle.checkStatus !== 'VERIFIED') await tx.vehicle.update({ where: { id: vehicle.id }, data: { checkStatus: 'VERIFIED', checkedAt: new Date() } });
       await tx.membershipRole.upsert({ where: { membershipId_role: { membershipId: p.membershipId, role: 'DRIVER' } }, update: {}, create: { membershipId: p.membershipId, role: 'DRIVER' } });
-      await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'DRIVER_VERIFIED', entityType: 'driver_profile', entityId: id, before: { status: p.status }, after: { status: 'VERIFIED' } }, tx);
+      await this.audit.log({ organizationId: org.organizationId, actorUserId: auth.userId, action: 'DRIVER_VERIFIED', entityType: 'driver_profile', entityId: id, before: { status: p.status }, after: { status: 'VERIFIED', ...(vehicle && vehicle.checkStatus !== 'VERIFIED' ? { vehicleApprovedDespiteCheck: vehicle.plateNumber } : {}), ...(failedChecks.length ? { verifiedDespiteFailedChecks: failedChecks.map((d) => d.kind) } : {}) } }, tx);
     });
     await this.messages.sendEmail({ to: p.membership.user.email, subject: "You're a verified RYDO driver", text: 'Your HR team checked your license and RC. You can now publish rides in the RYDO app.' });
     return { data: { id, status: 'VERIFIED' } };

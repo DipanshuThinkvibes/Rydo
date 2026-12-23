@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, P
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import {
-  addSupportMemberSchema, EMPLOYEE_ROLES, isAdminAccount, MEMBER_PAUSE_LABEL, memberDetailsSchema, memberListQuerySchema, memberPauseSchema, memberResumeSchema, pausedNow, setRolesSchema, SUPPORT_ROLE, updateMemberSchema,
+  addSupportMemberSchema, auditQuerySchema, EMPLOYEE_ROLES, isAdminAccount, MEMBER_PAUSE_LABEL, memberDetailsSchema, memberListQuerySchema, memberPauseSchema, memberResumeSchema, pausedNow, setRolesSchema, SUPPORT_ROLE, updateMemberSchema,
   type AddSupportMember, type MemberDetails, type MemberPause, type MemberPauseFeature, type OrgRoleName,
 } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
@@ -99,6 +99,51 @@ export class MembersController {
       await this.messages.sendEmail({ to: m.user.email, subject: "You're approved on RYDO", text: 'Your HR team approved your RYDO account. Open the app to find or offer a ride.' });
     }
     return { data: { id, status } };
+  }
+
+  /**
+   * One employee's history log (HR / company admin): everything they changed themselves (profile, photo, password,
+   * settings, saved places, vehicles, rides, bookings) and everything done to them (roles, suspension, driver checks).
+   * Newest first, paged like the Activity log. Only this company's entries.
+   */
+  @Get(':id/history')
+  @OrgScoped('ORG_ADMIN', 'HR_ADMIN')
+  async history(@Org() org: OrgContext, @Param('id', ParseUUIDPipe) id: string, @Query(new ZodPipe(auditQuerySchema)) q: z.infer<typeof auditQuerySchema>) {
+    const m = await this.prisma.membership.findFirst({ where: { id, organizationId: org.organizationId }, select: { id: true, userId: true, driver: { select: { id: true, vehicles: { select: { id: true } } } } } });
+    if (!m) throw new AppError('NOT_FOUND', 'Employee not found.', 404);
+    const about = [m.id, m.userId, ...(m.driver ? [m.driver.id, ...m.driver.vehicles.map((v) => v.id)] : [])];
+    const rows = await this.prisma.auditLog.findMany({
+      where: {
+        organizationId: org.organizationId,
+        OR: [{ actorUserId: m.userId }, { entityId: { in: about } }],
+        ...(q.action ? { action: q.action } : {}),
+        ...(q.before ? { id: { lt: BigInt(q.before) } } : {}),
+      },
+      orderBy: { id: 'desc' },
+      take: q.limit + 1,
+    });
+    const page = rows.slice(0, q.limit);
+    const [users, rydo] = await Promise.all([
+      this.prisma.user.findMany({ where: { id: { in: [...new Set(page.map((r) => r.actorUserId).filter((x): x is string => !!x))] } }, select: { id: true, name: true, email: true } }),
+      this.prisma.platformAdmin.findMany({ select: { userId: true } }),
+    ]);
+    const u = new Map(users.map((x) => [x.id, x]));
+    const staff = new Set(rydo.map((x) => x.userId));
+    return {
+      data: page.map((r) => ({
+        id: r.id.toString(),
+        action: r.action,
+        entityType: r.entityType,
+        entityId: r.entityId,
+        before: r.before,
+        after: r.after,
+        createdAt: r.createdAt,
+        /** true = the employee did it; false = someone else did it to them (HR, an admin, RYDO, or the system). */
+        byEmployee: r.actorUserId === m.userId,
+        actor: r.actorUserId ? (staff.has(r.actorUserId) ? { name: 'RYDO team', email: null } : { name: u.get(r.actorUserId)?.name ?? null, email: u.get(r.actorUserId)?.email ?? null }) : null,
+      })),
+      meta: { next: rows.length > q.limit ? page[page.length - 1].id.toString() : null },
+    };
   }
 
   @Post(':id/approve')

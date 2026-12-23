@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { OrgRole } from '@prisma/client';
 import { api, createApp, FakeMessages, resetDb, signIn } from './helpers';
 import { decodePolyline } from '@rydo/shared';
+import { PLUS_CODE_PREFIX } from '../src/adapters/google-maps.adapter';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { RideGeneratorService } from '../src/rides/ride-generator.service';
 import { DocumentExpiryService } from '../src/drivers/document-expiry.service';
@@ -62,6 +63,17 @@ describe('Ride plans and generation', () => {
     await api(app).get('/api/v1/maps/autocomplete?q=Bellandur&session=abcdefgh1234').set({ Authorization: `Bearer ${tokens.rahul}` }).expect(400);
   });
 
+  it('turns a dropped pin into an address (the movable pin), and checks the spot', async () => {
+    const res = await api(app).get('/api/v1/maps/reverse?lat=12.9116&lng=77.6474').set(as('rahul', 'A')).expect(200);
+    // A short name and the full address; the app reads only the label.
+    expect(res.body.data).toEqual({ label: 'Pinned road', address: 'Pinned road near 12.912, 77.647, Bengaluru' });
+    await api(app).get('/api/v1/maps/reverse?lat=99&lng=77').set(as('rahul', 'A')).expect(400);
+    await api(app).get('/api/v1/maps/reverse?lat=12.9&lng=77.6').expect(401);
+    // Google sometimes leads with a Plus Code; the adapter strips it.
+    expect('WJCV+GR3, Agara Village, HSR Layout'.replace(PLUS_CODE_PREFIX, '')).toBe('Agara Village, HSR Layout');
+    expect('1024, 27th Main, HSR Layout'.replace(PLUS_CODE_PREFIX, '')).toBe('1024, 27th Main, HSR Layout');
+  });
+
   it('previews a road route as an encoded line', async () => {
     const res = await api(app).get('/api/v1/maps/route?fromLat=12.9116&fromLng=77.6474&toLat=12.9259&toLng=77.6766').set(as('rahul', 'A')).expect(200);
     const path = decodePolyline(res.body.data.route);
@@ -81,6 +93,19 @@ describe('Ride plans and generation', () => {
     expect(seats.body.error.fields.seats).toBeDefined();
     const days = await api(app).post('/api/v1/ride-plans').set(as('rahul', 'A')).send(plan('rahul', { daysOfWeek: [] })).expect(400);
     expect(days.body.error.fields.daysOfWeek).toBeDefined();
+    // a one-off date from the calendar: not in the past, not more than 60 days ahead
+    const iso = (n: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + n * 86_400_000));
+    const past = await api(app).post('/api/v1/ride-plans').set(as('rahul', 'A')).send(plan('rahul', { daysOfWeek: [], oneOffDate: iso(-1) })).expect(400);
+    expect(past.body.error.fields.oneOffDate).toBeDefined();
+    const far = await api(app).post('/api/v1/ride-plans').set(as('rahul', 'A')).send(plan('rahul', { daysOfWeek: [], oneOffDate: iso(61) })).expect(400);
+    expect(far.body.error.fields.oneOffDate).toBeDefined();
+  });
+
+  it('a one-off date far ahead is accepted; its ride is created once it is within 14 days', async () => {
+    const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 40 * 86_400_000));
+    const res = (await api(app).post('/api/v1/ride-plans').set(as('rahul', 'A')).send(plan('rahul', { daysOfWeek: [], oneOffDate: iso, returnTime: undefined })).expect(201)).body.data;
+    expect(res.ridesCreated).toBe(0);
+    await api(app).delete(`/api/v1/ride-plans/${res.id}`).set(as('rahul', 'A')).expect(200);
   });
 
   it('publishing creates weekday rides both ways for 14 days at 08:30 / 18:30 India time', async () => {

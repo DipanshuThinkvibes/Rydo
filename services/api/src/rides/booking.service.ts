@@ -1,6 +1,6 @@
 import { forwardRef, Inject, Injectable, Logger } from '@nestjs/common';
 import { randomInt } from 'crypto';
-import type { RideRequestInput } from '@rydo/shared';
+import type { RideEdit, RideRequestInput } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AppError } from '../common/app-error';
@@ -245,14 +245,14 @@ export class BookingService {
       if (ride.status === 'COMPLETED') throw new AppError('CONFLICT', 'This ride is already over.', 409);
       const rideGone = ride.status === 'CANCELLED';
       const late = !rideGone && ride.departAt.getTime() - Date.now() < settings.freeCancelHours * 3_600_000;
-      await tx.booking.update({ where: { id: b.id }, data: { status: 'CANCELLED_BY_RIDER', cancelledAt: new Date(), lateCancel: late } });
+      await tx.booking.update({ where: { id: b.id }, data: { status: 'CANCELLED_BY_RIDER', cancelledAt: new Date(), lateCancel: late, cancelReason: reason ?? null } });
       if (!rideGone) await tx.$executeRaw`UPDATE rides SET seats_booked = GREATEST(0, seats_booked - ${b.seats}), status = CASE WHEN status = 'FULL' THEN 'SCHEDULED'::"RideStatus" ELSE status END, updated_at = now() WHERE id = ${ride.id}::uuid`;
       if (late) await this.lowerReliability(tx, org.membershipId);
       await this.audit.log({ organizationId: org.organizationId, actorUserId, action: 'BOOKING_CANCELLED', entityType: 'booking', entityId: b.id, after: { late, reason } }, tx);
       return { late, driverMembershipId: ride.driverMembershipId, rideId: ride.id, rideGone };
     });
     if (result.rideGone) return { late: false };
-    await this.notify.notifyMembership(result.driverMembershipId, { type: 'BOOKING_CANCELLED', title: `${await name(this.prisma, org.membershipId)} cancelled their seat`, body: reason ?? 'A seat is free again on your ride.', data: { bookingId, rideId: result.rideId }, email: true });
+    await this.notify.notifyMembership(result.driverMembershipId, { type: 'BOOKING_CANCELLED', title: `${await name(this.prisma, org.membershipId)} cancelled their seat`, body: reason ? `Reason: ${reason}. A seat is free again on your ride.` : 'A seat is free again on your ride.', data: { bookingId, rideId: result.rideId }, email: true });
     // A seat is free again: offer it to people on the waitlist (first come, first served).
     await this.waitlist.check(org.organizationId, { onlyRideIds: [result.rideId] }).catch((e) => this.log.warn(`waitlist after cancel: ${(e as Error).message}`));
     return { late: result.late };
@@ -262,7 +262,7 @@ export class BookingService {
    * Driver cancels one ride (also used when a ride plan is stopped): every booked rider is told and their booking is
    * cancelled; late cancels lower the driver's reliability. A trip already started can be cancelled only while nobody is on board.
    */
-  async cancelRide(org: OrgRef, rideId: string, actorUserId: string, reason?: string) {
+  async cancelRide(org: OrgRef, rideId: string, actorUserId: string | null, reason?: string, opts: { auto?: boolean } = {}) {
     const settings = await this.matching.settings(org.organizationId);
     const { riders, late } = await this.prisma.$transaction(async (tx) => {
       const [ride] = await tx.$queryRaw<RideLock[]>`SELECT id, driver_membership_id AS "driverMembershipId", depart_at AS "departAt", status::text FROM rides WHERE id = ${rideId}::uuid AND organization_id = ${org.organizationId}::uuid FOR UPDATE`;
@@ -282,8 +282,58 @@ export class BookingService {
     });
     const driver = await name(this.prisma, org.membershipId);
     for (const r of riders) {
-      await this.notify.notifyMembership(r, { type: 'RIDE_CANCELLED', title: `${driver} cancelled the ride`, body: `${reason ?? 'Plans changed.'} Search again to find another ride.`, data: { rideId }, email: true });
+      // `auto`: RYDO cancelled it because the driver did not start in time (see RideStartWatchService).
+      const title = opts.auto ? 'Your ride was cancelled' : `${driver} cancelled the ride`;
+      const body = opts.auto ? `${driver} did not start the ride in time. Search again to find another ride.` : `${reason ? `Reason: ${reason}.` : 'Plans changed.'} Search again to find another ride.`;
+      await this.notify.notifyMembership(r, { type: 'RIDE_CANCELLED', title, body, data: { rideId }, email: true });
     }
     return { cancelledBookings: riders.length, late };
+  }
+
+  /**
+   * The driver changes one upcoming ride (not the whole plan): its leave time on the same day, and its seats.
+   * With notifyRiders, everyone booked on it is told the new time (push, inbox and email).
+   */
+  async editRide(org: OrgRef, rideId: string, b: RideEdit, actorUserId: string) {
+    const ride = await this.prisma.ride.findFirst({ where: { id: rideId, organizationId: org.organizationId, driverMembershipId: org.membershipId }, include: { vehicle: { select: { type: true, seatCapacity: true } } } });
+    if (!ride) throw new AppError('NOT_FOUND', 'Ride not found.', 404);
+    if (!['SCHEDULED', 'FULL'].includes(ride.status)) throw new AppError('CONFLICT', `This ride is ${ride.status.toLowerCase().replace('_', ' ')} and can no longer be changed.`, 409);
+    const [{ tz }] = await this.prisma.$queryRaw<{ tz: string }[]>`SELECT timezone AS tz FROM organizations WHERE id = ${org.organizationId}::uuid`;
+
+    let departAt = ride.departAt;
+    if (b.departTime) {
+      // Same local date, new time. It must still be ahead.
+      const [{ at }] = await this.prisma.$queryRaw<{ at: Date }[]>`SELECT (((${ride.departAt} AT TIME ZONE ${tz})::date + ${b.departTime}::time) AT TIME ZONE ${tz}) AS at`;
+      if (at.getTime() < Date.now() + 10 * 60_000) throw new AppError('VALIDATION_ERROR', 'That time has already passed. Choose a later time.', 400, { departTime: 'Too early' });
+      departAt = at;
+    }
+    if (b.seats !== undefined) {
+      if (b.seats > ride.vehicle.seatCapacity) throw new AppError('VALIDATION_ERROR', `This ${ride.vehicle.type === 'CAR' ? 'car' : 'bike'} has ${ride.vehicle.seatCapacity} passenger seat(s).`, 400, { seats: `At most ${ride.vehicle.seatCapacity}` });
+      if (b.seats < ride.seatsBooked) throw new AppError('VALIDATION_ERROR', `${ride.seatsBooked} seats are already booked on this ride.`, 400, { seats: `At least ${ride.seatsBooked}` });
+    }
+    const seatsTotal = b.seats ?? ride.seatsTotal;
+    const moved = departAt.getTime() !== ride.departAt.getTime();
+    await this.prisma.ride.update({ where: { id: rideId }, data: { departAt, seatsTotal, status: ride.seatsBooked >= seatsTotal ? 'FULL' : 'SCHEDULED' } });
+    await this.audit.log({ organizationId: org.organizationId, actorUserId, action: 'RIDE_EDITED', entityType: 'ride', entityId: rideId, before: { departAt: ride.departAt, seatsTotal: ride.seatsTotal }, after: { departAt, seatsTotal, notifyRiders: b.notifyRiders } });
+
+    let notified = 0;
+    if (moved && b.notifyRiders) {
+      const riders = await this.prisma.booking.findMany({ where: { rideId, status: 'CONFIRMED' }, select: { riderMembershipId: true } });
+      const driver = await name(this.prisma, org.membershipId);
+      const day = new Intl.DateTimeFormat('en-IN', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short' }).format(departAt);
+      const clock = (d: Date) => new Intl.DateTimeFormat('en-IN', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(d);
+      for (const r of riders) {
+        await this.notify.notifyMembership(r.riderMembershipId, {
+          type: 'RIDE_CHANGED',
+          title: `${driver} changed your ride`,
+          body: `Your ride on ${day} now leaves at ${clock(departAt)} (was ${clock(ride.departAt)}). Your seat is still booked; cancel in My rides if the new time does not suit you.`,
+          data: { rideId },
+          email: true,
+        });
+        notified++;
+      }
+    }
+    if (seatsTotal > ride.seatsTotal) await this.waitlist.check(org.organizationId).catch(() => undefined);
+    return { id: rideId, departAt, seatsTotal, moved, notified };
   }
 }

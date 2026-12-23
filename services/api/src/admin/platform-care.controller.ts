@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import {
@@ -12,10 +13,12 @@ import {
   invoiceUpdateSchema,
   planSchema,
   POLICY_TEMPLATES,
+  reportMonthSchema,
   type Broadcast,
   type InvoiceCreate,
   type OrgSettings,
   type Plan,
+  type ReportMonth,
 } from '@rydo/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -212,16 +215,60 @@ export class PlatformCareController {
 
   // ── Monthly report ──
 
-  /** Last month's numbers for one client, and when the report was last emailed. */
-  @Get('organizations/:id/report')
-  async report(@Param('id', ParseUUIDPipe) id: string) {
-    await this.org(id);
+  /** The month asked for (default: last month). This month is allowed (numbers so far); a future month is not. */
+  private monthStart(month?: string) {
     const now = new Date();
+    if (!month) return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+    const start = new Date(`${month}-01T00:00:00Z`);
+    if (start > new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))) throw new AppError('VALIDATION_ERROR', 'That month has not started yet.', 400, { month: 'Pick this month or an earlier one' });
+    return start;
+  }
+
+  /** One month's numbers for one client (default: last month), and when the report was last emailed. */
+  @Get('organizations/:id/report')
+  async report(@Param('id', ParseUUIDPipe) id: string, @Query(new ZodPipe(reportMonthSchema)) q: ReportMonth) {
+    await this.org(id);
+    const start = this.monthStart(q.month);
     const [r, last] = await Promise.all([
-      this.care.report(id, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))),
+      this.care.report(id, start),
       this.prisma.auditLog.findFirst({ where: { organizationId: id, action: 'MONTHLY_REPORT_SENT' }, orderBy: { id: 'desc' }, select: { createdAt: true } }),
     ]);
     return { data: { ...r, lastSentAt: last?.createdAt ?? null } };
+  }
+
+  /** The same month's numbers as a CSV file to download (opens in Excel). */
+  @Get('organizations/:id/report.csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async reportCsv(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Query(new ZodPipe(reportMonthSchema)) q: ReportMonth, @Res({ passthrough: true }) res: Response) {
+    const org = await this.org(id);
+    const r = await this.care.report(id, this.monthStart(q.month));
+    const label = new Date(`${r.month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    // A title block, then one section per topic with a blank line between, so it reads well in Excel.
+    const rows: (string | number)[][] = [
+      ['RYDO monthly report'],
+      ['Company', org.name],
+      ['Month', label],
+      ['Made on', new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: org.timezone })],
+      [],
+      ['PEOPLE', 'Number'],
+      ['Employees on RYDO (today)', r.employees],
+      ['Joined this month', r.joined],
+      ['Verified drivers (today)', r.drivers],
+      [],
+      ['RIDES', 'Number'],
+      ['Rides offered', r.ridesOffered],
+      ['Rides completed', r.ridesCompleted],
+      ['Seats booked', r.seatsBooked],
+      [],
+      ['COMPANY ISSUES', 'Number'],
+      ['Raised', r.issuesRaised],
+      ['Solved', r.issuesSolved],
+    ];
+    await this.audit.log({ organizationId: id, actorUserId: auth.userId, action: 'REPORT_EXPORTED', entityType: 'report', entityId: `monthly-${r.month}`, after: { month: r.month } });
+    res.setHeader('Content-Disposition', `attachment; filename="${org.slug}-rydo-report-${r.month}.csv"`);
+    // BOM so Excel opens Indian names correctly; cells quoted and safe from formula injection.
+    const cell = (v: string | number) => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
+    return '﻿' + rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
   }
 
   /** "Send now": email last month's report to the org admins, even if the automatic one already went. */
